@@ -30,6 +30,7 @@ var message := ""
 var message_timer := 0.0
 var level_data: Dictionary = {}
 var map_scroll := 0.0
+var status_refresh_timer := 0.0
 var best_stars: Dictionary = {}
 var account_button: Button
 var account_panel: PanelContainer
@@ -338,6 +339,7 @@ func _start_level(level: int) -> void:
 	visited_cells.clear()
 	chain.clear()
 	elapsed = 0.0
+	status_refresh_timer = 0.0
 	moves = 0
 	score = 0
 	boss_max_hp = int(level_data.get("boss_hp", 0))
@@ -410,6 +412,10 @@ func _zone_for_level(level: int) -> String:
 func _process(delta: float) -> void:
 	if screen == "game" and not level_won and not level_failed and int(level_data.type) == 1:
 		elapsed += delta
+		status_refresh_timer += delta
+		if status_refresh_timer >= 0.25:
+			status_refresh_timer = 0.0
+			_update_status()
 		if elapsed >= float(level_data.time):
 			_fail_level("ВРЕМЯ ВЫШЛО")
 	if message_timer > 0.0:
@@ -636,26 +642,46 @@ func _damage_adjacent_obstacles(destroyed_cells: Array[Vector2i]) -> void:
 				obstacles_left = max(0, obstacles_left - 1)
 
 func _generate_clean_board() -> void:
-	# Generate a board without automatic 3-in-a-row matches.
-	for attempt in range(200):
-		board.clear()
-		for y in range(GRID):
-			var row: Array = []
-			for x in range(GRID):
-				row.append(randi_range(0, 3))
-			board.append(row)
-		if _find_auto_matches().is_empty() and _has_available_move():
-			return
-	# Deterministic fallback: an L-shaped legal chain, with no straight triple.
+	# A repeating four-colour pattern avoids horizontal, vertical and diagonal runs.
+	# Random colour remapping keeps the initial board from looking identical every time.
+	var palette: Array[int] = [0, 1, 2, 3]
+	palette.shuffle()
 	board.clear()
 	for y in range(GRID):
 		var row: Array = []
 		for x in range(GRID):
-			row.append((x + y) % 4)
+			row.append(palette[(x + 2 * y) % 4])
 		board.append(row)
-	board[0][0] = 0
-	board[0][1] = 0
-	board[1][0] = 0
+	_add_guaranteed_chain(false)
+
+func _add_guaranteed_chain(preserve_obstacles: bool) -> void:
+	# Place three connected equal elements while rejecting any straight auto-match.
+	var base: Array = board.duplicate(true)
+	for y in range(GRID - 1):
+		for x in range(GRID - 1):
+			var cells: Array[Vector2i] = [
+				Vector2i(x, y), Vector2i(x + 1, y),
+				Vector2i(x, y + 1), Vector2i(x + 1, y + 1)
+			]
+			for omitted in range(4):
+				var chain_cells: Array[Vector2i] = []
+				for i in range(4):
+					if i == omitted:
+						continue
+					var cell: Vector2i = cells[i]
+					if preserve_obstacles and base[cell.y][cell.x] == -1:
+						chain_cells.clear()
+						break
+					chain_cells.append(cell)
+				if chain_cells.size() != 3:
+					continue
+				for element in range(4):
+					board = base.duplicate(true)
+					for cell in chain_cells:
+						board[cell.y][cell.x] = element
+					if _find_auto_matches().is_empty() and _has_available_move():
+						return
+	board = base
 
 func _has_available_move() -> bool:
 	# A legal chain exists whenever any 8-connected component has at least 3 cells.
@@ -690,28 +716,14 @@ func _has_available_move() -> bool:
 	return false
 
 func _reshuffle_board() -> void:
-	# Keep obstacle positions; reshuffle only elemental cells.
-	for attempt in range(200):
-		for y in range(GRID):
-			for x in range(GRID):
-				if board[y][x] != -1:
-					board[y][x] = randi_range(0, 3)
-		if _find_auto_matches().is_empty() and _has_available_move():
-			message = "НЕТ ХОДОВ · ПОЛЕ ПЕРЕМЕШАНО"
-			message_timer = 2.0
-			return
-	# Fallback pattern in the first 2x2 area with at least three free cells.
-	for y in range(GRID - 1):
-		for x in range(GRID - 1):
-			var free_cells: Array[Vector2i] = []
-			for offset in [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1, 1)]:
-				var cell: Vector2i = Vector2i(x, y) + offset
-				if board[cell.y][cell.x] != -1:
-					free_cells.append(cell)
-			if free_cells.size() >= 3:
-				for cell in free_cells:
-					board[cell.y][cell.x] = 0
-				return
+	# Keep obstacle positions and rebuild a match-free pattern with one legal chain.
+	for y in range(GRID):
+		for x in range(GRID):
+			if board[y][x] != -1:
+				board[y][x] = (x + 2 * y) % 4
+	_add_guaranteed_chain(true)
+	message = "НЕТ ХОДОВ · ПОЛЕ ПЕРЕМЕШАНО"
+	message_timer = 2.0
 
 func _find_auto_matches() -> Array[Vector2i]:
 	# Automatic cascades use straight runs of 3+ (horizontal, vertical, or diagonal).
@@ -776,7 +788,7 @@ func _fail_level(reason: String) -> void:
 		return
 	level_failed = true
 	action_button.visible = true
-	action_button.position = Vector2(210, 800)
+	action_button.position = Vector2(210, 1050)
 	action_button.text = "ПОПРОБОВАТЬ ЕЩЁ РАЗ"
 	message = reason
 	_update_status()
