@@ -456,9 +456,9 @@ func _draw_map_backdrop() -> void:
 		draw_circle(Vector2(650 - (i % 2) * 260, y + 30), 38, Color("#1a2a43"))
 
 func _draw_board() -> void:
-	var available_w := min(size.x - 36.0, size.y - 390.0)
+	var available_w: float = minf(size.x - 36.0, size.y - 390.0)
 	cell_size = available_w / float(GRID)
-	var left := (size.x - available_w) / 2.0
+	var left: float = (size.x - available_w) / 2.0
 	var top := 260.0
 	board_rect = Rect2(Vector2(left, top), Vector2(available_w, available_w))
 	draw_rect(board_rect.grow(10), Color("#263a58"), true, 22)
@@ -502,7 +502,7 @@ func _draw_result() -> void:
 
 func _calculate_stars() -> int:
 	if int(level_data.type) == 1:
-		var ratio := float(score) / max(1.0, float(level_data.target_score))
+		var ratio: float = float(score) / maxf(1.0, float(level_data.target_score))
 		if ratio >= 1.8: return 3
 		if ratio >= 1.3: return 2
 		return 1
