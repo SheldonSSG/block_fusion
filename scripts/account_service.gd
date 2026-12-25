@@ -1,6 +1,9 @@
 extends Node
 
 signal authentication_changed(is_authenticated: bool, username: String)
+signal session_initialized
+
+var _session_initialized := false
 
 const SAVE_PATH := "user://block_fusion_account.cfg"
 const USERS_COLLECTION := "users"
@@ -21,6 +24,12 @@ func _ready() -> void:
 	_load_session()
 	if not _token.is_empty():
 		await _refresh_session()
+	_session_initialized = true
+	session_initialized.emit()
+
+func wait_until_initialized() -> void:
+	if not _session_initialized:
+		await session_initialized
 
 func is_authenticated() -> bool:
 	return not _token.is_empty() and not _user_id.is_empty()
