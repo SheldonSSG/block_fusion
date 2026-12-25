@@ -60,7 +60,7 @@ func _run_tests() -> void:
 	game.board[8][0] = -2
 	game.board[7][0] = -1
 	game._collapse_board()
-	var valid_board := game.board.size() == 10
+	var valid_board: bool = game.board.size() == 10
 	for row in game.board:
 		valid_board = valid_board and row.size() == 10
 		for cell in row:
