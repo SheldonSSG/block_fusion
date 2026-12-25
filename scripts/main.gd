@@ -386,7 +386,7 @@ func _get_level_data(level: int) -> Dictionary:
 	var obstacle_count := 5 + int(level / 5) if kind == 2 else 0
 	var move_limit := 0
 	if level >= 11 and level <= 30 and kind == 2:
-		move_limit = max(15, 20 - int((level - 11) / 5))
+		move_limit = maxi(15, 20 - int((level - 11) / 5))
 	var d := {"type": kind, "time": 60.0, "target_score": 500 + level * 28, "obstacles": obstacle_count, "boss_hp": 0, "move_limit": move_limit}
 	if kind == 0:
 		d["description"] = "Затронь энергией все 100 клеток"
