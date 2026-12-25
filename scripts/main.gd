@@ -31,6 +31,11 @@ var message_timer := 0.0
 var level_data: Dictionary = {}
 var map_scroll := 0.0
 var best_stars: Dictionary = {}
+var account_button: Button
+var account_panel: PanelContainer
+var account_username_input: LineEdit
+var account_password_input: LineEdit
+var account_status_label: Label
 
 var title_label: Label
 var subtitle_label: Label
@@ -129,6 +134,7 @@ func show_map() -> void:
 		if is_instance_valid(node): node.visible = true
 	back_button.visible = false
 	action_button.visible = false
+	account_button.visible = true
 	title_label.text = "BLOCK FUSION"
 	subtitle_label.text = "ГЛАВА 1 · ПРОБУЖДЕНИЕ СТИХИЙ"
 	status_label.text = "Открыт уровень: %d / 100" % unlocked_level
@@ -174,6 +180,8 @@ func show_map() -> void:
 	queue_redraw()
 
 func _start_level(level: int) -> void:
+	account_panel.visible = false
+	account_button.visible = false
 	action_button.visible = false
 	for node in level_buttons:
 		if is_instance_valid(node): node.visible = false
@@ -192,13 +200,11 @@ func _start_level(level: int) -> void:
 	level_failed = false
 	message = ""
 	for y in range(GRID):
-		var row: Array = []
 		var visit_row: Array = []
 		for x in range(GRID):
-			row.append(randi_range(0, 3))
 			visit_row.append(false)
-		board.append(row)
 		visited_cells.append(visit_row)
+	_generate_clean_board()
 	var obstacle_count := int(level_data.get("obstacles", 0))
 	while obstacle_count > 0:
 		var ox := randi_range(0, GRID - 1)
@@ -207,6 +213,8 @@ func _start_level(level: int) -> void:
 			board[oy][ox] = -1
 			obstacle_count -= 1
 	obstacles_left = int(level_data.get("obstacles", 0))
+	if not _has_available_move():
+		_reshuffle_board()
 	screen = "game"
 	back_button.visible = true
 	action_button.visible = false
@@ -447,6 +455,8 @@ func _resolve_chain() -> void:
 	score += removed * 10 + chain.size() * 5
 	_collapse_board()
 	_process_cascades()
+	if not _has_available_move():
+		_reshuffle_board()
 	_check_win()
 	_update_status()
 
@@ -474,6 +484,89 @@ func _damage_adjacent_obstacles(destroyed_cells: Array[Vector2i]) -> void:
 			if board[neighbour.y][neighbour.x] == -1:
 				board[neighbour.y][neighbour.x] = -2
 				obstacles_left = max(0, obstacles_left - 1)
+
+func _generate_clean_board() -> void:
+	# Generate a board without automatic 3-in-a-row matches.
+	for attempt in range(200):
+		board.clear()
+		for y in range(GRID):
+			var row: Array = []
+			for x in range(GRID):
+				row.append(randi_range(0, 3))
+			board.append(row)
+		if _find_auto_matches().is_empty() and _has_available_move():
+			return
+	# Deterministic fallback: an L-shaped legal chain, with no straight triple.
+	board.clear()
+	for y in range(GRID):
+		var row: Array = []
+		for x in range(GRID):
+			row.append((x + y) % 4)
+		board.append(row)
+	board[0][0] = 0
+	board[0][1] = 0
+	board[1][0] = 0
+
+func _has_available_move() -> bool:
+	# A legal chain exists whenever any 8-connected component has at least 3 cells.
+	var visited := {}
+	var directions: Array[Vector2i] = [
+		Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
+		Vector2i(-1, 0), Vector2i(1, 0),
+		Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)
+	]
+	for y in range(GRID):
+		for x in range(GRID):
+			var start := Vector2i(x, y)
+			var element: int = board[y][x]
+			if element < 0 or visited.has(start):
+				continue
+			var stack: Array[Vector2i] = [start]
+			visited[start] = true
+			var component_size := 0
+			while not stack.is_empty():
+				var cell: Vector2i = stack.pop_back()
+				component_size += 1
+				if component_size >= 3:
+					return true
+				for direction in directions:
+					var neighbour := cell + direction
+					if neighbour.x < 0 or neighbour.y < 0 or neighbour.x >= GRID or neighbour.y >= GRID:
+						continue
+					if visited.has(neighbour) or board[neighbour.y][neighbour.x] != element:
+						continue
+					visited[neighbour] = true
+					stack.append(neighbour)
+	return false
+
+func _reshuffle_board() -> void:
+	# Keep obstacle positions; reshuffle only elemental cells.
+	var obstacle_positions: Array[Vector2i] = []
+	for y in range(GRID):
+		for x in range(GRID):
+			if board[y][x] == -1:
+				obstacle_positions.append(Vector2i(x, y))
+	for attempt in range(200):
+		for y in range(GRID):
+			for x in range(GRID):
+				if board[y][x] != -1:
+					board[y][x] = randi_range(0, 3)
+		if _find_auto_matches().is_empty() and _has_available_move():
+			message = "НЕТ ХОДОВ · ПОЛЕ ПЕРЕМЕШАНО"
+			message_timer = 2.0
+			return
+	# Fallback pattern in the first 2x2 area with at least three free cells.
+	for y in range(GRID - 1):
+		for x in range(GRID - 1):
+			var free_cells: Array[Vector2i] = []
+			for offset in [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1, 1)]:
+				var cell: Vector2i = Vector2i(x, y) + offset
+				if board[cell.y][cell.x] != -1:
+					free_cells.append(cell)
+			if free_cells.size() >= 3:
+				for cell in free_cells:
+					board[cell.y][cell.x] = 0
+				return
 
 func _find_auto_matches() -> Array[Vector2i]:
 	# Automatic cascades use straight runs of 3+ (horizontal, vertical, or diagonal).
@@ -542,6 +635,7 @@ func _win_level() -> void:
 	best_stars[current_level] = max(int(best_stars.get(current_level, 0)), stars)
 	unlocked_level = max(unlocked_level, min(100, current_level + 1))
 	_save_progress()
+	_sync_cloud_progress()
 	message = ""
 	_update_status()
 	queue_redraw()
