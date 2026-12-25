@@ -1,0 +1,100 @@
+extends SceneTree
+
+var failures: Array[String] = []
+
+func _initialize() -> void:
+	call_deferred("_run_tests")
+
+func _run_tests() -> void:
+	var game := Control.new()
+	game.set_script(load("res://scripts/main.gd"))
+	root.add_child(game)
+	await process_frame
+
+	_expect(game.board.size() == 10, "board has 10 rows")
+	_expect(game.board.size() == 10 and game.board[0].size() == 10, "board is 10x10")
+
+	game.board.clear()
+	for y in range(10):
+		var row: Array = []
+		for x in range(10):
+			row.append((x + y) % 4)
+		game.board.append(row)
+	game.board[2][2] = 0
+	game.board[2][3] = 0
+	game.board[3][2] = 0
+	_expect(game._has_available_move(), "8-direction L-shaped chain is a valid move")
+
+	game.board.clear()
+	for y in range(10):
+		var row: Array = []
+		for x in range(10):
+			row.append((x + y) % 4)
+		game.board.append(row)
+	_expect(not game._has_available_move(), "board without adjacent equal elements has no move")
+
+	game.board.clear()
+	for y in range(10):
+		var row: Array = []
+		for x in range(10):
+			row.append(1)
+		game.board.append(row)
+	game.board[0][0] = 0
+	game.board[0][1] = 0
+	game.board[0][2] = 0
+	game.board[4][4] = 2
+	game.board[5][5] = 2
+	game.board[6][6] = 2
+	var matches: Array[Vector2i] = game._find_auto_matches()
+	_expect(matches.has(Vector2i(0, 0)) and matches.has(Vector2i(0, 2)), "horizontal automatic match is detected")
+	_expect(matches.has(Vector2i(4, 4)) and matches.has(Vector2i(6, 6)), "diagonal automatic match is detected")
+
+	game.board.clear()
+	for y in range(10):
+		var row: Array = []
+		for x in range(10):
+			row.append(1)
+		game.board.append(row)
+	game.board[9][0] = -2
+	game.board[8][0] = -2
+	game.board[7][0] = -1
+	game._collapse_board()
+	var valid_board := game.board.size() == 10
+	for row in game.board:
+		valid_board = valid_board and row.size() == 10
+		for cell in row:
+			valid_board = valid_board and int(cell) != -2
+	_expect(valid_board, "gravity leaves a complete board without removed-cell markers")
+
+	game.unlocked_level = 5
+	game.best_stars = {1: 2, 2: 1}
+	game._apply_progress_payload({"unlocked_level": 3, "best_stars": {"1": 3, "3": 2}})
+	_expect(game.unlocked_level == 5, "cloud progress cannot roll back local unlocked level")
+	_expect(game.best_stars[1] == 3 and game.best_stars[3] == 2, "cloud stars merge by best result")
+
+	var levels_valid := true
+	for level in range(1, 101):
+		var data: Dictionary = game._get_level_data(level)
+		var kind := int(data.get("type", -1))
+		levels_valid = levels_valid and kind >= 0 and kind <= 3
+		if kind == 0:
+			levels_valid = levels_valid and int(data.get("obstacles", -1)) == 0
+		if kind == 2:
+			levels_valid = levels_valid and int(data.get("obstacles", 0)) > 0
+		if kind == 3:
+			levels_valid = levels_valid and int(data.get("boss_hp", 0)) > 0
+	_expect(levels_valid, "all 100 levels have valid mission data")
+
+	if failures.is_empty():
+		print("BLOCK FUSION LOGIC TESTS: PASS")
+		quit(0)
+	else:
+		for failure in failures:
+			push_error(failure)
+		quit(1)
+
+func _expect(condition: bool, description: String) -> void:
+	if condition:
+		print("PASS: " + description)
+	else:
+		failures.append("FAIL: " + description)
