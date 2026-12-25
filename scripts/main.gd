@@ -1,0 +1,492 @@
+extends Control
+
+const GRID := 10
+const ELEMENT_COLORS := [Color("#38bde8"), Color("#ff7547"), Color("#8bc65a"), Color("#f5d34f")]
+const ELEMENT_NAMES := ["ВОДА", "ОГОНЬ", "ЗЕМЛЯ", "МОЛНИЯ"]
+const BG := Color("#10182b")
+const PANEL := Color("#1c2942")
+const TEXT := Color("#f4f6ff")
+const MUTED := Color("#a8b5ce")
+
+var screen := "map"
+var current_level := 1
+var unlocked_level := 1
+var board: Array = []
+var visited_cells: Array = []
+var chain: Array[Vector2i] = []
+var dragging := false
+var board_rect := Rect2()
+var cell_size := 0.0
+var elapsed := 0.0
+var time_limit := 60.0
+var moves := 0
+var score := 0
+var boss_hp := 0
+var boss_max_hp := 0
+var obstacles_left := 0
+var level_won := false
+var level_failed := false
+var message := ""
+var message_timer := 0.0
+var level_data: Dictionary = {}
+var map_scroll := 0.0
+var best_stars: Dictionary = {}
+
+var title_label: Label
+var subtitle_label: Label
+var action_button: Button
+var back_button: Button
+var status_label: Label
+var level_buttons: Array[Control] = []
+
+func _ready() -> void:
+	_randomize_board_seed()
+	_build_ui()
+	show_map()
+
+func _randomize_board_seed() -> void:
+	randomize()
+
+func _build_ui() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_label = Label.new()
+	title_label.add_theme_font_size_override("font_size", 34)
+	title_label.add_theme_color_override("font_color", TEXT)
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(title_label)
+	title_label.position = Vector2(20, 28)
+	title_label.size = Vector2(680, 54)
+
+	subtitle_label = Label.new()
+	subtitle_label.add_theme_font_size_override("font_size", 18)
+	subtitle_label.add_theme_color_override("font_color", MUTED)
+	subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(subtitle_label)
+	subtitle_label.position = Vector2(20, 82)
+	subtitle_label.size = Vector2(680, 40)
+
+	status_label = Label.new()
+	status_label.add_theme_font_size_override("font_size", 18)
+	status_label.add_theme_color_override("font_color", TEXT)
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	add_child(status_label)
+	status_label.position = Vector2(24, 126)
+	status_label.size = Vector2(672, 76)
+
+	back_button = _make_button("← К КАРТЕ", Vector2(24, 28), Vector2(150, 54))
+	back_button.pressed.connect(show_map)
+	back_button.visible = false
+	action_button = _make_button("ИГРАТЬ", Vector2(210, 1080), Vector2(300, 76))
+	action_button.pressed.connect(_on_action_pressed)
+
+func _make_button(caption: String, pos: Vector2, dimensions: Vector2) -> Button:
+	var b := Button.new()
+	b.text = caption
+	b.position = pos
+	b.size = dimensions
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_color_override("font_color", TEXT)
+	b.add_theme_stylebox_override("normal", _button_style(Color("#355b91")))
+	b.add_theme_stylebox_override("hover", _button_style(Color("#4778b8")))
+	b.add_theme_stylebox_override("pressed", _button_style(Color("#263f68")))
+	add_child(b)
+	return b
+
+func _button_style(color: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.corner_radius_top_left = 18
+	s.corner_radius_top_right = 18
+	s.corner_radius_bottom_left = 18
+	s.corner_radius_bottom_right = 18
+	s.border_width_bottom = 4
+	s.border_color = color.darkened(0.25)
+	return s
+
+func show_map() -> void:
+	screen = "map"
+	for node in level_buttons:
+		if is_instance_valid(node): node.visible = true
+	back_button.visible = false
+	action_button.visible = false
+	title_label.text = "BLOCK FUSION"
+	subtitle_label.text = "ГЛАВА 1 · ПРОБУЖДЕНИЕ СТИХИЙ"
+	status_label.text = "Открыт уровень: %d / 100" % unlocked_level
+	for node in level_buttons:
+		if is_instance_valid(node): node.queue_free()
+	level_buttons.clear()
+	var zone_names := ["ЗЕЛЁНЫЕ РАВНИНЫ", "ОГНЕННЫЕ ЗЕМЛИ", "ВОДНЫЕ РУИНЫ", "КАМЕННЫЕ ГОРЫ", "ГРОЗОВОЙ КРАЙ"]
+	var zone_starts := [1, 10, 30, 50, 75]
+	var zone_ends := [9, 29, 49, 74, 100]
+	var y := 205.0
+	for z in range(zone_names.size()):
+		var zone_label := Label.new()
+		zone_label.text = zone_names[z]
+		zone_label.position = Vector2(30, y)
+		zone_label.size = Vector2(660, 32)
+		zone_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		zone_label.add_theme_font_size_override("font_size", 18)
+		zone_label.add_theme_color_override("font_color", ELEMENT_COLORS[z % 4])
+		add_child(zone_label)
+		level_buttons.append(zone_label)
+		y += 36
+		var start_level: int = zone_starts[z]
+		var end_level: int = zone_ends[z]
+		var count := end_level - start_level + 1
+		var columns := 10
+		for offset in range(count):
+			var level := start_level + offset
+			var col := offset % columns
+			var row := int(offset / columns)
+			var x := 42.0 + col * 65.0
+			var by := y + row * 58.0
+			var btn := _make_button(str(level), Vector2(x, by), Vector2(55, 46))
+			btn.add_theme_font_size_override("font_size", 16)
+			btn.disabled = level > unlocked_level
+			if level <= unlocked_level:
+				btn.text = ("★" if best_stars.get(level, 0) > 0 else str(level))
+				btn.pressed.connect(_start_level.bind(level))
+			else:
+				btn.text = "🔒"
+			level_buttons.append(btn)
+		var rows := int(ceil(float(count) / float(columns)))
+		y += rows * 58.0 + 20.0
+	queue_redraw()
+
+func _start_level(level: int) -> void:
+	action_button.visible = false
+	for node in level_buttons:
+		if is_instance_valid(node): node.visible = false
+	current_level = level
+	level_data = _get_level_data(level)
+	board.clear()
+	visited_cells.clear()
+	chain.clear()
+	elapsed = 0.0
+	moves = 0
+	score = 0
+	boss_max_hp = int(level_data.get("boss_hp", 0))
+	boss_hp = boss_max_hp
+	obstacles_left = 0
+	level_won = false
+	level_failed = false
+	message = ""
+	for y in range(GRID):
+		var row: Array = []
+		var visit_row: Array = []
+		for x in range(GRID):
+			row.append(randi_range(0, 3))
+			visit_row.append(false)
+		board.append(row)
+		visited_cells.append(visit_row)
+	var obstacle_count := int(level_data.get("obstacles", 0))
+	while obstacle_count > 0:
+		var ox := randi_range(0, GRID - 1)
+		var oy := randi_range(0, GRID - 1)
+		if board[oy][ox] != -1:
+			board[oy][ox] = -1
+			obstacle_count -= 1
+	obstacles_left = int(level_data.get("obstacles", 0))
+	screen = "game"
+	back_button.visible = true
+	action_button.visible = false
+	title_label.text = "УРОВЕНЬ %d" % level
+	subtitle_label.text = _zone_for_level(level)
+	_update_status()
+	queue_redraw()
+
+func _get_level_data(level: int) -> Dictionary:
+	# Four mission types only: spread energy, timed score, clear obstacles, boss.
+	var kind := 0
+	if level <= 10:
+		kind = [0, 1, 0, 2, 0, 1, 0, 2, 0, 3][level - 1]
+	elif level <= 30:
+		kind = [0, 1, 2, 0, 1, 3][(level - 11) % 6]
+	elif level <= 50:
+		kind = [2, 0, 1, 0, 3][(level - 31) % 5]
+	elif level <= 75:
+		kind = [2, 1, 0, 3, 2][(level - 51) % 5]
+	else:
+		kind = [1, 2, 0, 3, 1][(level - 76) % 5]
+	var d := {"type": kind, "time": 60.0, "target_score": 900 + level * 65, "obstacles": 5 + int(level / 5), "boss_hp": 0}
+	if kind == 0:
+		d["description"] = "Затронь энергией все 100 клеток"
+	elif kind == 1:
+		d["description"] = "Набери %d очков за 60 секунд" % d["target_score"]
+		d["time"] = max(35.0, 65.0 - float(level) * 0.25)
+	elif kind == 2:
+		d["description"] = "Уничтожь все препятствия: %d" % d["obstacles"]
+	elif kind == 3:
+		d["boss_hp"] = 8 + int(level / 3)
+		d["description"] = "Победи босса · %d HP" % d["boss_hp"]
+	return d
+
+func _zone_for_level(level: int) -> String:
+	if level < 10: return "ЗЕЛЁНЫЕ РАВНИНЫ"
+	if level < 30: return "ОГНЕННЫЕ ЗЕМЛИ"
+	if level < 50: return "ВОДНЫЕ РУИНЫ"
+	if level < 75: return "КАМЕННЫЕ ГОРЫ"
+	return "ГРОЗОВОЙ КРАЙ"
+
+func _process(delta: float) -> void:
+	if screen == "game" and not level_won and not level_failed and int(level_data.type) == 1:
+		elapsed += delta
+		if elapsed >= float(level_data.time):
+			level_failed = true
+			action_button.visible = true
+			action_button.position = Vector2(210, 800)
+			action_button.text = "ПОПРОБОВАТЬ ЕЩЁ РАЗ"
+			message = "ВРЕМЯ ВЫШЛО"
+			_update_status()
+			queue_redraw()
+	if message_timer > 0.0:
+		message_timer -= delta
+		if message_timer <= 0.0 and message != "":
+			message = ""
+			queue_redraw()
+
+func _update_status() -> void:
+	if screen != "game": return
+	var objective := str(level_data.description)
+	var extra := ""
+	match int(level_data.type):
+		0: extra = "Затронуто клеток: %d / 100" % _visited_count()
+		1: extra = "Очки: %d / %d · Осталось: %d сек" % [score, int(level_data.target_score), max(0, int(ceil(float(level_data.time) - elapsed)))]
+		2: extra = "Преград осталось: %d" % obstacles_left
+		3: extra = "Босс: %d / %d HP" % [boss_hp, boss_max_hp]
+	status_label.text = objective + "\n" + extra
+
+func _visited_count() -> int:
+	var count := 0
+	for row in visited_cells:
+		for v in row:
+			if v: count += 1
+	return count
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), BG)
+	if screen == "map":
+		_draw_map_backdrop()
+	elif screen == "game":
+		_draw_board()
+		if message != "":
+			draw_rect(Rect2(Vector2(70, 530), Vector2(580, 110)), Color("#17243b"))
+			draw_string(ThemeDB.fallback_font, Vector2(100, 595), message, HORIZONTAL_ALIGNMENT_CENTER, 520, 32, Color("#ffffff"))
+		if level_won or level_failed:
+			_draw_result()
+
+func _draw_map_backdrop() -> void:
+	for i in range(12):
+		var y := 180.0 + i * 95.0
+		draw_circle(Vector2(40 + (i % 3) * 320, y), 55, Color("#20314b"))
+		draw_circle(Vector2(650 - (i % 2) * 260, y + 30), 38, Color("#1a2a43"))
+
+func _draw_board() -> void:
+	var available_w := min(size.x - 36.0, size.y - 390.0)
+	cell_size = available_w / float(GRID)
+	var left := (size.x - available_w) / 2.0
+	var top := 260.0
+	board_rect = Rect2(Vector2(left, top), Vector2(available_w, available_w))
+	draw_rect(board_rect.grow(10), Color("#263a58"), true, 22)
+	for y in range(GRID):
+		for x in range(GRID):
+			var rect := Rect2(Vector2(left + x * cell_size + 3, top + y * cell_size + 3), Vector2(cell_size - 6, cell_size - 6))
+			var value: int = board[y][x]
+			if value == -1:
+				draw_rect(rect, Color("#68748a"), true, 7)
+				draw_rect(rect.grow(-7), Color("#8794a8"), false, 3, true)
+				draw_line(rect.position + Vector2(10, 10), rect.end - Vector2(10, 10), Color("#d5dce8"), 3)
+				draw_line(Vector2(rect.end.x - 10, rect.position.y + 10), Vector2(rect.position.x + 10, rect.end.y - 10), Color("#d5dce8"), 3)
+			else:
+				var c: Color = ELEMENT_COLORS[value]
+				draw_rect(rect, c.darkened(0.23), true, 8)
+				draw_rect(rect.grow(-4), c, true, 7)
+				draw_circle(rect.get_center(), cell_size * 0.17, c.lightened(0.25))
+			if visited_cells[y][x]:
+				draw_rect(rect.grow(-2), Color(1, 1, 1, 0.28), false, 3, true)
+	for p in chain:
+		var center := Vector2(left + (p.x + 0.5) * cell_size, top + (p.y + 0.5) * cell_size)
+		draw_circle(center, cell_size * 0.18, Color.WHITE)
+		if chain.size() > 1:
+			var idx := chain.find(p)
+			if idx > 0:
+				var prev := chain[idx - 1]
+				var prev_center := Vector2(left + (prev.x + 0.5) * cell_size, top + (prev.y + 0.5) * cell_size)
+				draw_line(prev_center, center, Color.WHITE, 7, true)
+
+func _draw_result() -> void:
+	var panel := Rect2(Vector2(65, 490), Vector2(590, 290))
+	draw_rect(panel, Color("#1b2b47"), true, 24)
+	var heading := "УРОВЕНЬ ПРОЙДЕН!" if level_won else "ПОПЫТКА НЕ УДАЛАСЬ"
+	draw_string(ThemeDB.fallback_font, Vector2(95, 555), heading, HORIZONTAL_ALIGNMENT_CENTER, 530, 30, TEXT)
+	if level_won:
+		var stars := _calculate_stars()
+		draw_string(ThemeDB.fallback_font, Vector2(95, 620), "★  " .repeat(stars) + "☆  ".repeat(3 - stars), HORIZONTAL_ALIGNMENT_CENTER, 530, 42, Color("#ffd85c"))
+		draw_string(ThemeDB.fallback_font, Vector2(95, 675), "Очки: %d" % score, HORIZONTAL_ALIGNMENT_CENTER, 530, 23, TEXT)
+	else:
+		draw_string(ThemeDB.fallback_font, Vector2(95, 640), "Попробуй ещё раз!", HORIZONTAL_ALIGNMENT_CENTER, 530, 25, MUTED)
+
+func _calculate_stars() -> int:
+	if int(level_data.type) == 1:
+		var ratio := float(score) / max(1.0, float(level_data.target_score))
+		if ratio >= 1.8: return 3
+		if ratio >= 1.3: return 2
+		return 1
+	if moves <= 8: return 3
+	if moves <= 14: return 2
+	return 1
+
+func _input(event: InputEvent) -> void:
+	if screen != "game" or level_won or level_failed: return
+	if event is InputEventScreenTouch:
+		if event.pressed: _begin_drag(event.position)
+		else: _finish_drag()
+	elif event is InputEventScreenDrag:
+		_update_drag(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed: _begin_drag(event.position)
+		else: _finish_drag()
+	elif event is InputEventMouseMotion and dragging:
+		_update_drag(event.position)
+
+func _cell_at(pos: Vector2) -> Vector2i:
+	if not board_rect.has_point(pos): return Vector2i(-1, -1)
+	var x := int((pos.x - board_rect.position.x) / cell_size)
+	var y := int((pos.y - board_rect.position.y) / cell_size)
+	return Vector2i(x, y)
+
+func _begin_drag(pos: Vector2) -> void:
+	var cell := _cell_at(pos)
+	if cell.x < 0: return
+	if board[cell.y][cell.x] < 0: return
+	dragging = true
+	chain.clear()
+	chain.append(cell)
+	queue_redraw()
+
+func _update_drag(pos: Vector2) -> void:
+	if not dragging: return
+	var cell := _cell_at(pos)
+	if cell.x < 0 or cell.y < 0 or chain.has(cell): return
+	var last: Vector2i = chain[-1]
+	if abs(cell.x - last.x) > 1 or abs(cell.y - last.y) > 1: return
+	if board[cell.y][cell.x] != board[chain[0].y][chain[0].x]: return
+	chain.append(cell)
+	queue_redraw()
+
+func _finish_drag() -> void:
+	if not dragging: return
+	dragging = false
+	if chain.size() >= 3:
+		_resolve_chain()
+	chain.clear()
+	_update_status()
+	queue_redraw()
+
+func _resolve_chain() -> void:
+	moves += 1
+	var element: int = board[chain[0].y][chain[0].x]
+	var targets: Array[Vector2i] = []
+	for p in chain:
+		targets.append(p)
+		if int(level_data.type) == 0:
+			visited_cells[p.y][p.x] = true
+	if chain.size() >= 5:
+		var center: Vector2i = chain[-1]
+		match element:
+			0: # Water: cardinal cross
+				for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]: targets.append(center + d)
+			1: # Fire: diagonals
+				for d in [Vector2i(-1,-1), Vector2i(1,-1), Vector2i(-1,1), Vector2i(1,1)]: targets.append(center + d)
+			2: # Earth: 3x3 area
+				for yy in range(-1, 2):
+					for xx in range(-1, 2): targets.append(center + Vector2i(xx, yy))
+			3: # Lightning: row and column
+				for i in range(GRID):
+					targets.append(Vector2i(i, center.y))
+					targets.append(Vector2i(center.x, i))
+	var removed := 0
+	var unique := {}
+	for p in targets:
+		if p.x < 0 or p.y < 0 or p.x >= GRID or p.y >= GRID: continue
+		var key := str(p.x) + ":" + str(p.y)
+		if unique.has(key): continue
+		unique[key] = true
+		if board[p.y][p.x] == -1:
+			obstacles_left = max(0, obstacles_left - 1)
+			removed += 1
+		elif board[p.y][p.x] >= 0:
+			removed += 1
+			if int(level_data.type) == 0: visited_cells[p.y][p.x] = true
+			if int(level_data.type) == 3 and boss_hp > 0: boss_hp -= 1
+		board[p.y][p.x] = -2
+	score += removed * 10 + chain.size() * 5
+	_collapse_board()
+	_process_cascades()
+	_check_win()
+	_update_status()
+
+func _collapse_board() -> void:
+	for x in range(GRID):
+		var kept: Array = []
+		for y in range(GRID - 1, -1, -1):
+			if board[y][x] != -2: kept.append(board[y][x])
+		while kept.size() < GRID: kept.append(randi_range(0, 3))
+		for y in range(GRID - 1, -1, -1):
+			board[y][x] = kept[GRID - 1 - y]
+
+func _process_cascades() -> void:
+	# Small automatic-match resolver, capped to prevent endless chains.
+	for wave in range(4):
+		var found: Array[Vector2i] = []
+		for y in range(GRID):
+			for x in range(GRID):
+				var e: int = board[y][x]
+				if e < 0: continue
+				var group := [Vector2i(x,y)]
+				for d in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1,1), Vector2i(-1,1)]:
+					var q := Vector2i(x,y) + d
+					if q.x >= 0 and q.y >= 0 and q.x < GRID and q.y < GRID and board[q.y][q.x] == e:
+						group.append(q)
+				if group.size() >= 3:
+					for p in group:
+						if not found.has(p): found.append(p)
+		if found.is_empty(): break
+		for p in found:
+			if int(level_data.type) == 0: visited_cells[p.y][p.x] = true
+			if int(level_data.type) == 3 and boss_hp > 0: boss_hp -= 1
+			if board[p.y][p.x] == -1: obstacles_left = max(0, obstacles_left - 1)
+			board[p.y][p.x] = -2
+		score += found.size() * 10
+		_collapse_board()
+
+func _check_win() -> void:
+	match int(level_data.type):
+		0:
+			if _visited_count() >= 100: _win_level()
+		1:
+			if score >= int(level_data.target_score): _win_level()
+		2:
+			if obstacles_left <= 0: _win_level()
+		3:
+			if boss_hp <= 0: _win_level()
+
+func _win_level() -> void:
+	level_won = true
+	action_button.visible = true
+	action_button.position = Vector2(210, 800)
+	action_button.text = "СЛЕДУЮЩИЙ УРОВЕНЬ" if current_level < 100 else "НА КАРТУ"
+	var stars := _calculate_stars()
+	best_stars[current_level] = max(int(best_stars.get(current_level, 0)), stars)
+	unlocked_level = max(unlocked_level, min(100, current_level + 1))
+	message = ""
+	_update_status()
+	queue_redraw()
+
+func _on_action_pressed() -> void:
+	if level_won:
+		if current_level < 100: _start_level(current_level + 1)
+		else: show_map()
+	elif level_failed:
+		_start_level(current_level)
