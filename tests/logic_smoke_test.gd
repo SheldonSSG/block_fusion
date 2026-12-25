@@ -115,8 +115,8 @@ func _run_tests() -> void:
 		if kind == 3:
 			levels_valid = levels_valid and int(data.get("boss_hp", 0)) > 0
 		if kind == 1:
-			levels_valid = levels_valid and int(data.get("target_score", 99999)) <= 3300
-			levels_valid = levels_valid and float(data.get("time", 0.0)) >= 40.0
+			levels_valid = levels_valid and int(data.get("target_score", 99999)) <= 1600
+			levels_valid = levels_valid and float(data.get("time", 0.0)) >= 50.0
 		if level >= 11 and level <= 30 and kind == 2:
 			levels_valid = levels_valid and int(data.get("move_limit", 0)) >= 15
 			levels_valid = levels_valid and int(data.get("move_limit", 99)) <= 20
