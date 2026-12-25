@@ -228,7 +228,8 @@ func _get_level_data(level: int) -> Dictionary:
 		kind = [2, 1, 0, 3, 2][(level - 51) % 5]
 	else:
 		kind = [1, 2, 0, 3, 1][(level - 76) % 5]
-	var d := {"type": kind, "time": 60.0, "target_score": 900 + level * 65, "obstacles": 5 + int(level / 5), "boss_hp": 0}
+	var obstacle_count := 5 + int(level / 5) if kind == 2 else 0
+	var d := {"type": kind, "time": 60.0, "target_score": 900 + level * 65, "obstacles": obstacle_count, "boss_hp": 0}
 	if kind == 0:
 		d["description"] = "Затронь энергией все 100 клеток"
 	elif kind == 1:
@@ -474,37 +475,41 @@ func _damage_adjacent_obstacles(destroyed_cells: Array[Vector2i]) -> void:
 				board[neighbour.y][neighbour.x] = -2
 				obstacles_left = max(0, obstacles_left - 1)
 
+func _find_auto_matches() -> Array[Vector2i]:
+	# Automatic cascades use straight runs of 3+ (horizontal, vertical, or diagonal).
+	var found := {}
+	var directions: Array[Vector2i] = [
+		Vector2i.RIGHT, Vector2i.DOWN,
+		Vector2i(1, 1), Vector2i(-1, 1)
+	]
+	for y in range(GRID):
+		for x in range(GRID):
+			var start := Vector2i(x, y)
+			var element: int = board[y][x]
+			if element < 0:
+				continue
+			for direction in directions:
+				var previous := start - direction
+				if previous.x >= 0 and previous.y >= 0 and previous.x < GRID and previous.y < GRID:
+					if board[previous.y][previous.x] == element:
+						continue
+				var run: Array[Vector2i] = [start]
+				var next := start + direction
+				while next.x >= 0 and next.y >= 0 and next.x < GRID and next.y < GRID and board[next.y][next.x] == element:
+					run.append(next)
+					next += direction
+				if run.size() >= 3:
+					for cell in run:
+						found[cell] = true
+	var result: Array[Vector2i] = []
+	for cell in found.keys():
+		result.append(cell)
+	return result
+
 func _process_cascades() -> void:
-	# Resolve full connected groups, including diagonal connections, for up to 10 waves.
+	# Resolve straight automatic matches, capped to prevent endless cascades.
 	for wave in range(10):
-		var found: Array[Vector2i] = []
-		var seen := {}
-		for y in range(GRID):
-			for x in range(GRID):
-				var start := Vector2i(x, y)
-				var element: int = board[y][x]
-				if element < 0 or seen.has(start):
-					continue
-				var queue: Array[Vector2i] = [start]
-				var group: Array[Vector2i] = []
-				seen[start] = true
-				while not queue.is_empty():
-					var current: Vector2i = queue.pop_front()
-					group.append(current)
-					for dy in range(-1, 2):
-						for dx in range(-1, 2):
-							if dx == 0 and dy == 0:
-								continue
-							var neighbour := current + Vector2i(dx, dy)
-							if neighbour.x < 0 or neighbour.y < 0 or neighbour.x >= GRID or neighbour.y >= GRID:
-								continue
-							if seen.has(neighbour) or board[neighbour.y][neighbour.x] != element:
-								continue
-							seen[neighbour] = true
-							queue.append(neighbour)
-				if group.size() >= 3:
-					for cell in group:
-						found.append(cell)
+		var found := _find_auto_matches()
 		if found.is_empty():
 			break
 		for cell in found:
