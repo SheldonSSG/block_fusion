@@ -36,6 +36,8 @@ var account_panel: PanelContainer
 var account_username_input: LineEdit
 var account_password_input: LineEdit
 var account_status_label: Label
+var account_guest_button: Button
+var account_logout_button: Button
 
 var title_label: Label
 var subtitle_label: Label
@@ -114,8 +116,8 @@ func _build_account_ui() -> void:
 	account_button.pressed.connect(_toggle_account_panel)
 	account_panel = PanelContainer.new()
 	account_panel.position = Vector2(55, 300)
-	account_panel.size = Vector2(610, 430)
-	account_panel.custom_minimum_size = Vector2(610, 430)
+	account_panel.size = Vector2(610, 500)
+	account_panel.custom_minimum_size = Vector2(610, 500)
 	account_panel.visible = false
 	add_child(account_panel)
 	var layout := VBoxContainer.new()
@@ -154,6 +156,16 @@ func _build_account_ui() -> void:
 	account_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	account_status_label.custom_minimum_size.y = 70
 	layout.add_child(account_status_label)
+	account_guest_button = Button.new()
+	account_guest_button.text = "ПРОДОЛЖИТЬ КАК ГОСТЬ"
+	account_guest_button.custom_minimum_size.y = 54
+	account_guest_button.pressed.connect(_continue_as_guest)
+	layout.add_child(account_guest_button)
+	account_logout_button = Button.new()
+	account_logout_button.text = "ВЫЙТИ ИЗ АККАУНТА"
+	account_logout_button.custom_minimum_size.y = 54
+	account_logout_button.pressed.connect(_logout_account)
+	layout.add_child(account_logout_button)
 	var close := Button.new()
 	close.text = "ЗАКРЫТЬ"
 	close.custom_minimum_size.y = 52
@@ -163,10 +175,22 @@ func _build_account_ui() -> void:
 func _toggle_account_panel() -> void:
 	account_panel.visible = not account_panel.visible
 	if account_panel.visible:
-		if AccountService.is_authenticated():
-			account_status_label.text = "Вы вошли как %s" % AccountService.get_username()
+		var authenticated := AccountService.is_authenticated()
+		account_guest_button.visible = not authenticated
+		account_logout_button.visible = authenticated
+		if authenticated:
+			account_status_label.text = "Вы вошли как %s. Прогресс синхронизируется с облаком." % AccountService.get_username()
 		else:
-			account_status_label.text = "Локальная игра доступна без аккаунта. Для регистрации нужен сервер."
+			account_status_label.text = "Гостевой режим сохраняет прогресс только на этом устройстве."
+			
+func _continue_as_guest() -> void:
+	account_panel.visible = false
+	show_map()
+
+func _logout_account() -> void:
+	AccountService.logout()
+	account_panel.visible = false
+	show_map()
 
 func _on_account_login() -> void:
 	_account_authenticate(false)
