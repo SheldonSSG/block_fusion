@@ -315,7 +315,8 @@ func show_map() -> void:
 			btn.add_theme_font_size_override("font_size", 16)
 			btn.disabled = level > unlocked_level
 			if level <= unlocked_level:
-				btn.text = ("★" if best_stars.get(level, 0) > 0 else str(level))
+				var stars := int(best_stars.get(level, 0))
+				btn.text = "%d ★" % level if stars > 0 else str(level)
 				btn.pressed.connect(_start_level.bind(level))
 			else:
 				btn.text = "🔒"
