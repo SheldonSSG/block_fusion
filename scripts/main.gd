@@ -389,12 +389,11 @@ func _get_level_data(level: int) -> Dictionary:
 	var move_limit := 0
 	if level >= 11 and level <= 30 and kind == 2:
 		move_limit = maxi(15, 20 - int((level - 11) / 5))
-	var d := {"type": kind, "time": 60.0, "target_score": 500 + level * 28, "obstacles": obstacle_count, "boss_hp": 0, "move_limit": move_limit}
+	var d := {"type": kind, "time": max(50.0, 70.0 - float(level) * 0.2), "target_score": 350 + level * 12, "obstacles": obstacle_count, "boss_hp": 0, "move_limit": move_limit}
 	if kind == 0:
 		d["description"] = "Затронь энергией все 100 клеток"
 	elif kind == 1:
-		d["description"] = "Набери %d очков за 60 секунд" % d["target_score"]
-		d["time"] = max(35.0, 65.0 - float(level) * 0.25)
+		d["description"] = "Набери %d очков за %d секунд" % [d["target_score"], int(ceil(float(d["time"])))]
 	elif kind == 2:
 		d["description"] = "Уничтожь все препятствия: %d" % d["obstacles"]
 	elif kind == 3:
