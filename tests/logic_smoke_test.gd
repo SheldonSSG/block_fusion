@@ -10,6 +10,7 @@ func _run_tests() -> void:
 	game.set_script(load("res://scripts/main.gd"))
 	root.add_child(game)
 	await process_frame
+	game._start_level(1)
 
 	_expect(game.board.size() == 10, "board has 10 rows")
 	_expect(game.board.size() == 10 and game.board[0].size() == 10, "board is 10x10")
