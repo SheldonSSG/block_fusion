@@ -92,7 +92,10 @@ func _run_tests() -> void:
 			levels_valid = levels_valid and int(data.get("obstacles", 0)) > 0
 		if kind == 3:
 			levels_valid = levels_valid and int(data.get("boss_hp", 0)) > 0
-	_expect(levels_valid, "all 100 levels have valid mission data")
+		if kind == 1:
+			levels_valid = levels_valid and int(data.get("target_score", 99999)) <= 3300
+			levels_valid = levels_valid and float(data.get("time", 0.0)) >= 40.0
+	_expect(levels_valid, "all 100 levels have valid and achievable mission data")
 
 	if failures.is_empty():
 		print("BLOCK FUSION LOGIC TESTS: PASS")
