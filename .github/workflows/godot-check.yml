@@ -48,6 +48,17 @@ jobs:
           echo "exit_code=$status" >> "$GITHUB_OUTPUT"
           exit "$status"
 
+      - name: Run gameplay logic smoke tests
+        id: logic_tests
+        if: always() && steps.import.outcome == 'success'
+        shell: bash
+        run: |
+          set -uo pipefail
+          godot --headless --path . --script res://tests/logic_smoke_test.gd 2>&1 | tee test-logs/logic-tests.log
+          status=${PIPESTATUS[0]}
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
       - name: Launch main scene headlessly
         id: launch
         if: always() && steps.import.outcome == 'success'
