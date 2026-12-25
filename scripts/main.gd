@@ -31,6 +31,11 @@ var message_timer := 0.0
 var level_data: Dictionary = {}
 var map_scroll := 0.0
 var best_stars: Dictionary = {}
+var account_button: Button
+var account_panel: PanelContainer
+var account_username_input: LineEdit
+var account_password_input: LineEdit
+var account_status_label: Label
 
 var title_label: Label
 var subtitle_label: Label
@@ -44,6 +49,8 @@ func _ready() -> void:
 	_load_progress()
 	_build_ui()
 	show_map()
+	if AccountService.is_authenticated():
+		_sync_cloud_on_start()
 
 func _load_progress() -> void:
 	var save := ConfigFile.new()
@@ -98,6 +105,124 @@ func _build_ui() -> void:
 	back_button.visible = false
 	action_button = _make_button("ИГРАТЬ", Vector2(210, 1080), Vector2(300, 76))
 	action_button.pressed.connect(_on_action_pressed)
+	_build_account_ui()
+
+func _build_account_ui() -> void:
+	account_button = _make_button("АККАУНТ", Vector2(520, 28), Vector2(176, 54))
+	account_button.add_theme_font_size_override("font_size", 17)
+	account_button.pressed.connect(_toggle_account_panel)
+	account_panel = PanelContainer.new()
+	account_panel.position = Vector2(55, 300)
+	account_panel.size = Vector2(610, 430)
+	account_panel.custom_minimum_size = Vector2(610, 430)
+	account_panel.visible = false
+	add_child(account_panel)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 14)
+	account_panel.add_child(layout)
+	var heading := Label.new()
+	heading.text = "АККАУНТ BLOCK FUSION"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", 24)
+	layout.add_child(heading)
+	account_username_input = LineEdit.new()
+	account_username_input.placeholder_text = "Уникальный логин"
+	account_username_input.custom_minimum_size.y = 54
+	layout.add_child(account_username_input)
+	account_password_input = LineEdit.new()
+	account_password_input.placeholder_text = "Пароль (не менее 8 символов)"
+	account_password_input.secret = true
+	account_password_input.custom_minimum_size.y = 54
+	layout.add_child(account_password_input)
+	var buttons := HBoxContainer.new()
+	layout.add_child(buttons)
+	var login := Button.new()
+	login.text = "ВОЙТИ"
+	login.custom_minimum_size = Vector2(0, 58)
+	login.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	login.pressed.connect(_on_account_login)
+	buttons.add_child(login)
+	var register := Button.new()
+	register.text = "РЕГИСТРАЦИЯ"
+	register.custom_minimum_size = Vector2(0, 58)
+	register.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	register.pressed.connect(_on_account_register)
+	buttons.add_child(register)
+	account_status_label = Label.new()
+	account_status_label.text = "Для облачного аккаунта потребуется настроить сервер."
+	account_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	account_status_label.custom_minimum_size.y = 70
+	layout.add_child(account_status_label)
+	var close := Button.new()
+	close.text = "ЗАКРЫТЬ"
+	close.custom_minimum_size.y = 52
+	close.pressed.connect(func(): account_panel.visible = false)
+	layout.add_child(close)
+
+func _toggle_account_panel() -> void:
+	account_panel.visible = not account_panel.visible
+	if account_panel.visible:
+		if AccountService.is_authenticated():
+			account_status_label.text = "Вы вошли как %s" % AccountService.get_username()
+		else:
+			account_status_label.text = "Локальная игра доступна без аккаунта. Для регистрации нужен сервер."
+
+func _on_account_login() -> void:
+	_account_authenticate(false)
+
+func _on_account_register() -> void:
+	_account_authenticate(true)
+
+func _account_authenticate(create_account: bool) -> void:
+	var username := account_username_input.text.strip_edges()
+	var password := account_password_input.text
+	account_status_label.text = "Подключаемся..."
+	var result: Dictionary
+	if create_account:
+		result = await AccountService.register_user(username, password)
+	else:
+		result = await AccountService.login_user(username, password)
+	if not bool(result.get("ok", false)):
+		account_status_label.text = str(result.get("error", "Не удалось выполнить запрос."))
+		return
+	account_status_label.text = "Вход выполнен: %s. Загружаем прогресс..." % AccountService.get_username()
+	var cloud := await AccountService.load_progress()
+	if bool(cloud.get("ok", false)):
+		_apply_progress_payload(cloud.get("progress", {}))
+		_save_progress()
+		account_status_label.text = "Аккаунт %s подключён. Прогресс синхронизирован." % AccountService.get_username()
+		_sync_cloud_progress()
+	else:
+		account_status_label.text = "Вход выполнен, но облачный прогресс не загружен: %s" % str(cloud.get("error", "ошибка"))
+	account_panel.visible = false
+	show_map()
+
+func _sync_cloud_on_start() -> void:
+	var cloud := await AccountService.load_progress()
+	if not bool(cloud.get("ok", false)):
+		push_warning("Не удалось загрузить облачный прогресс: %s" % str(cloud.get("error", "ошибка")))
+		return
+	_apply_progress_payload(cloud.get("progress", {}))
+	_save_progress()
+	await AccountService.save_progress(_progress_payload())
+	show_map()
+
+func _apply_progress_payload(payload: Dictionary) -> void:
+	unlocked_level = clampi(int(payload.get("unlocked_level", unlocked_level)), 1, 100)
+	var cloud_stars: Dictionary = payload.get("best_stars", {})
+	for key in cloud_stars.keys():
+		var level := int(key)
+		best_stars[level] = max(int(best_stars.get(level, 0)), clampi(int(cloud_stars[key]), 0, 3))
+
+func _progress_payload() -> Dictionary:
+	return {"unlocked_level": unlocked_level, "best_stars": best_stars}
+
+func _sync_cloud_progress() -> void:
+	if not AccountService.is_authenticated():
+		return
+	var result := await AccountService.save_progress(_progress_payload())
+	if not bool(result.get("ok", false)):
+		push_warning("Не удалось синхронизировать прогресс: %s" % str(result.get("error", "ошибка")))
 
 func _make_button(caption: String, pos: Vector2, dimensions: Vector2) -> Button:
 	var b := Button.new()
@@ -129,6 +254,7 @@ func show_map() -> void:
 		if is_instance_valid(node): node.visible = true
 	back_button.visible = false
 	action_button.visible = false
+	account_button.visible = true
 	title_label.text = "BLOCK FUSION"
 	subtitle_label.text = "ГЛАВА 1 · ПРОБУЖДЕНИЕ СТИХИЙ"
 	status_label.text = "Открыт уровень: %d / 100" % unlocked_level
@@ -174,6 +300,8 @@ func show_map() -> void:
 	queue_redraw()
 
 func _start_level(level: int) -> void:
+	account_panel.visible = false
+	account_button.visible = false
 	action_button.visible = false
 	for node in level_buttons:
 		if is_instance_valid(node): node.visible = false
@@ -192,13 +320,11 @@ func _start_level(level: int) -> void:
 	level_failed = false
 	message = ""
 	for y in range(GRID):
-		var row: Array = []
 		var visit_row: Array = []
 		for x in range(GRID):
-			row.append(randi_range(0, 3))
 			visit_row.append(false)
-		board.append(row)
 		visited_cells.append(visit_row)
+	_generate_clean_board()
 	var obstacle_count := int(level_data.get("obstacles", 0))
 	while obstacle_count > 0:
 		var ox := randi_range(0, GRID - 1)
@@ -207,6 +333,8 @@ func _start_level(level: int) -> void:
 			board[oy][ox] = -1
 			obstacle_count -= 1
 	obstacles_left = int(level_data.get("obstacles", 0))
+	if not _has_available_move():
+		_reshuffle_board()
 	screen = "game"
 	back_button.visible = true
 	action_button.visible = false
@@ -447,6 +575,8 @@ func _resolve_chain() -> void:
 	score += removed * 10 + chain.size() * 5
 	_collapse_board()
 	_process_cascades()
+	if not _has_available_move():
+		_reshuffle_board()
 	_check_win()
 	_update_status()
 
@@ -474,6 +604,84 @@ func _damage_adjacent_obstacles(destroyed_cells: Array[Vector2i]) -> void:
 			if board[neighbour.y][neighbour.x] == -1:
 				board[neighbour.y][neighbour.x] = -2
 				obstacles_left = max(0, obstacles_left - 1)
+
+func _generate_clean_board() -> void:
+	# Generate a board without automatic 3-in-a-row matches.
+	for attempt in range(200):
+		board.clear()
+		for y in range(GRID):
+			var row: Array = []
+			for x in range(GRID):
+				row.append(randi_range(0, 3))
+			board.append(row)
+		if _find_auto_matches().is_empty() and _has_available_move():
+			return
+	# Deterministic fallback: an L-shaped legal chain, with no straight triple.
+	board.clear()
+	for y in range(GRID):
+		var row: Array = []
+		for x in range(GRID):
+			row.append((x + y) % 4)
+		board.append(row)
+	board[0][0] = 0
+	board[0][1] = 0
+	board[1][0] = 0
+
+func _has_available_move() -> bool:
+	# A legal chain exists whenever any 8-connected component has at least 3 cells.
+	var visited := {}
+	var directions: Array[Vector2i] = [
+		Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
+		Vector2i(-1, 0), Vector2i(1, 0),
+		Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)
+	]
+	for y in range(GRID):
+		for x in range(GRID):
+			var start := Vector2i(x, y)
+			var element: int = board[y][x]
+			if element < 0 or visited.has(start):
+				continue
+			var stack: Array[Vector2i] = [start]
+			visited[start] = true
+			var component_size := 0
+			while not stack.is_empty():
+				var cell: Vector2i = stack.pop_back()
+				component_size += 1
+				if component_size >= 3:
+					return true
+				for direction in directions:
+					var neighbour := cell + direction
+					if neighbour.x < 0 or neighbour.y < 0 or neighbour.x >= GRID or neighbour.y >= GRID:
+						continue
+					if visited.has(neighbour) or board[neighbour.y][neighbour.x] != element:
+						continue
+					visited[neighbour] = true
+					stack.append(neighbour)
+	return false
+
+func _reshuffle_board() -> void:
+	# Keep obstacle positions; reshuffle only elemental cells.
+	for attempt in range(200):
+		for y in range(GRID):
+			for x in range(GRID):
+				if board[y][x] != -1:
+					board[y][x] = randi_range(0, 3)
+		if _find_auto_matches().is_empty() and _has_available_move():
+			message = "НЕТ ХОДОВ · ПОЛЕ ПЕРЕМЕШАНО"
+			message_timer = 2.0
+			return
+	# Fallback pattern in the first 2x2 area with at least three free cells.
+	for y in range(GRID - 1):
+		for x in range(GRID - 1):
+			var free_cells: Array[Vector2i] = []
+			for offset in [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1, 1)]:
+				var cell: Vector2i = Vector2i(x, y) + offset
+				if board[cell.y][cell.x] != -1:
+					free_cells.append(cell)
+			if free_cells.size() >= 3:
+				for cell in free_cells:
+					board[cell.y][cell.x] = 0
+				return
 
 func _find_auto_matches() -> Array[Vector2i]:
 	# Automatic cascades use straight runs of 3+ (horizontal, vertical, or diagonal).
@@ -542,6 +750,7 @@ func _win_level() -> void:
 	best_stars[current_level] = max(int(best_stars.get(current_level, 0)), stars)
 	unlocked_level = max(unlocked_level, min(100, current_level + 1))
 	_save_progress()
+	_sync_cloud_progress()
 	message = ""
 	_update_status()
 	queue_redraw()
