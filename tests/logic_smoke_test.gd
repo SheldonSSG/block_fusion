@@ -54,6 +54,18 @@ func _run_tests() -> void:
 	for y in range(10):
 		var row: Array = []
 		for x in range(10):
+			row.append(0)
+		game.board.append(row)
+	game.board[5][5] = -1
+	game.obstacles_left = 1
+	var blast_cells: Array[Vector2i] = [Vector2i(4, 4), Vector2i(4, 5)]
+	game._damage_adjacent_obstacles(blast_cells)
+	_expect(game.board[5][5] == -2 and game.obstacles_left == 0, "one obstacle is removed only once when several blast cells touch it")
+
+	game.board.clear()
+	for y in range(10):
+		var row: Array = []
+		for x in range(10):
 			row.append(1)
 		game.board.append(row)
 	game.board[9][0] = -2
