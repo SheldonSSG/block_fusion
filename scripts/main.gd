@@ -384,7 +384,10 @@ func _get_level_data(level: int) -> Dictionary:
 	else:
 		kind = [1, 2, 0, 3, 1][(level - 76) % 5]
 	var obstacle_count := 5 + int(level / 5) if kind == 2 else 0
-	var d := {"type": kind, "time": 60.0, "target_score": 500 + level * 28, "obstacles": obstacle_count, "boss_hp": 0}
+	var move_limit := 0
+	if level >= 11 and level <= 30 and kind == 2:
+		move_limit = max(15, 20 - int((level - 11) / 5))
+	var d := {"type": kind, "time": 60.0, "target_score": 500 + level * 28, "obstacles": obstacle_count, "boss_hp": 0, "move_limit": move_limit}
 	if kind == 0:
 		d["description"] = "Затронь энергией все 100 клеток"
 	elif kind == 1:
@@ -408,13 +411,7 @@ func _process(delta: float) -> void:
 	if screen == "game" and not level_won and not level_failed and int(level_data.type) == 1:
 		elapsed += delta
 		if elapsed >= float(level_data.time):
-			level_failed = true
-			action_button.visible = true
-			action_button.position = Vector2(210, 800)
-			action_button.text = "ПОПРОБОВАТЬ ЕЩЁ РАЗ"
-			message = "ВРЕМЯ ВЫШЛО"
-			_update_status()
-			queue_redraw()
+			_fail_level("ВРЕМЯ ВЫШЛО")
 	if message_timer > 0.0:
 		message_timer -= delta
 		if message_timer <= 0.0 and message != "":
@@ -430,6 +427,9 @@ func _update_status() -> void:
 		1: extra = "Очки: %d / %d · Осталось: %d сек" % [score, int(level_data.target_score), max(0, int(ceil(float(level_data.time) - elapsed)))]
 		2: extra = "Преград осталось: %d" % obstacles_left
 		3: extra = "Босс: %d / %d HP" % [boss_hp, boss_max_hp]
+	var move_limit := int(level_data.get("move_limit", 0))
+	if move_limit > 0:
+		extra += "\nОсталось ходов: %d" % max(0, move_limit - moves)
 	status_label.text = objective + "\n" + extra
 
 func _visited_count() -> int:
@@ -605,6 +605,9 @@ func _resolve_chain() -> void:
 	if not _has_available_move():
 		_reshuffle_board()
 	_check_win()
+	var move_limit := int(level_data.get("move_limit", 0))
+	if not level_won and move_limit > 0 and moves >= move_limit:
+		_fail_level("ХОДЫ ЗАКОНЧИЛИСЬ")
 	_update_status()
 
 func _collapse_board() -> void:
@@ -767,6 +770,17 @@ func _check_win() -> void:
 			if obstacles_left <= 0: _win_level()
 		3:
 			if boss_hp <= 0: _win_level()
+
+func _fail_level(reason: String) -> void:
+	if level_won or level_failed:
+		return
+	level_failed = true
+	action_button.visible = true
+	action_button.position = Vector2(210, 800)
+	action_button.text = "ПОПРОБОВАТЬ ЕЩЁ РАЗ"
+	message = reason
+	_update_status()
+	queue_redraw()
 
 func _win_level() -> void:
 	level_won = true
