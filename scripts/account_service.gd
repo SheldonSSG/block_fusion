@@ -142,7 +142,7 @@ func _request_json(path: String, method: int, payload: Dictionary = {}, authenti
 	_request_busy = true
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
 	if authenticated and not _token.is_empty():
-		headers.append("Authorization: Bearer %s" % _token)
+		headers.append("Authorization: %s" % _token)
 	var body := "" if payload.is_empty() else JSON.stringify(payload)
 	var error := _http.request(backend_url + path, headers, method, body)
 	if error != OK:
