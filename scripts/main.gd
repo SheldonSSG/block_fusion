@@ -41,8 +41,27 @@ var level_buttons: Array[Control] = []
 
 func _ready() -> void:
 	_randomize_board_seed()
+	_load_progress()
 	_build_ui()
 	show_map()
+
+func _load_progress() -> void:
+	var save := ConfigFile.new()
+	if save.load("user://block_fusion_save.cfg") != OK:
+		return
+	unlocked_level = clampi(int(save.get_value("progress", "unlocked_level", 1)), 1, 100)
+	var saved_stars: Dictionary = save.get_value("progress", "best_stars", {})
+	best_stars.clear()
+	for key in saved_stars.keys():
+		best_stars[int(key)] = clampi(int(saved_stars[key]), 0, 3)
+
+func _save_progress() -> void:
+	var save := ConfigFile.new()
+	save.set_value("progress", "unlocked_level", unlocked_level)
+	save.set_value("progress", "best_stars", best_stars)
+	var error := save.save("user://block_fusion_save.cfg")
+	if error != OK:
+		push_warning("Не удалось сохранить прогресс BLOCK FUSION: %s" % error)
 
 func _randomize_board_seed() -> void:
 	randomize()
@@ -408,6 +427,7 @@ func _resolve_chain() -> void:
 					targets.append(Vector2i(center.x, i))
 	var removed := 0
 	var unique := {}
+	var destroyed_cells: Array[Vector2i] = []
 	for p in targets:
 		if p.x < 0 or p.y < 0 or p.x >= GRID or p.y >= GRID: continue
 		var key := str(p.x) + ":" + str(p.y)
@@ -418,9 +438,11 @@ func _resolve_chain() -> void:
 			removed += 1
 		elif board[p.y][p.x] >= 0:
 			removed += 1
+			destroyed_cells.append(p)
 			if int(level_data.type) == 0: visited_cells[p.y][p.x] = true
 			if int(level_data.type) == 3 and boss_hp > 0: boss_hp -= 1
 		board[p.y][p.x] = -2
+	_damage_adjacent_obstacles(destroyed_cells)
 	score += removed * 10 + chain.size() * 5
 	_collapse_board()
 	_process_cascades()
@@ -436,28 +458,62 @@ func _collapse_board() -> void:
 		for y in range(GRID - 1, -1, -1):
 			board[y][x] = kept[GRID - 1 - y]
 
+func _damage_adjacent_obstacles(destroyed_cells: Array[Vector2i]) -> void:
+	# A blast damages each adjacent obstacle once. Diagonal neighbours count too.
+	var directions: Array[Vector2i] = [
+		Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
+		Vector2i(-1, 0), Vector2i(1, 0),
+		Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)
+	]
+	for cell in destroyed_cells:
+		for direction in directions:
+			var neighbour: Vector2i = cell + direction
+			if neighbour.x < 0 or neighbour.y < 0 or neighbour.x >= GRID or neighbour.y >= GRID:
+				continue
+			if board[neighbour.y][neighbour.x] == -1:
+				board[neighbour.y][neighbour.x] = -2
+				obstacles_left = max(0, obstacles_left - 1)
+
 func _process_cascades() -> void:
-	# Small automatic-match resolver, capped to prevent endless chains.
-	for wave in range(4):
+	# Resolve full connected groups, including diagonal connections, for up to 10 waves.
+	for wave in range(10):
 		var found: Array[Vector2i] = []
+		var seen := {}
 		for y in range(GRID):
 			for x in range(GRID):
-				var e: int = board[y][x]
-				if e < 0: continue
-				var group := [Vector2i(x,y)]
-				for d in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1,1), Vector2i(-1,1)]:
-					var q := Vector2i(x,y) + d
-					if q.x >= 0 and q.y >= 0 and q.x < GRID and q.y < GRID and board[q.y][q.x] == e:
-						group.append(q)
+				var start := Vector2i(x, y)
+				var element: int = board[y][x]
+				if element < 0 or seen.has(start):
+					continue
+				var queue: Array[Vector2i] = [start]
+				var group: Array[Vector2i] = []
+				seen[start] = true
+				while not queue.is_empty():
+					var current: Vector2i = queue.pop_front()
+					group.append(current)
+					for dy in range(-1, 2):
+						for dx in range(-1, 2):
+							if dx == 0 and dy == 0:
+								continue
+							var neighbour := current + Vector2i(dx, dy)
+							if neighbour.x < 0 or neighbour.y < 0 or neighbour.x >= GRID or neighbour.y >= GRID:
+								continue
+							if seen.has(neighbour) or board[neighbour.y][neighbour.x] != element:
+								continue
+							seen[neighbour] = true
+							queue.append(neighbour)
 				if group.size() >= 3:
-					for p in group:
-						if not found.has(p): found.append(p)
-		if found.is_empty(): break
-		for p in found:
-			if int(level_data.type) == 0: visited_cells[p.y][p.x] = true
-			if int(level_data.type) == 3 and boss_hp > 0: boss_hp -= 1
-			if board[p.y][p.x] == -1: obstacles_left = max(0, obstacles_left - 1)
-			board[p.y][p.x] = -2
+					for cell in group:
+						found.append(cell)
+		if found.is_empty():
+			break
+		for cell in found:
+			if int(level_data.type) == 0:
+				visited_cells[cell.y][cell.x] = true
+			if int(level_data.type) == 3 and boss_hp > 0:
+				boss_hp -= 1
+			board[cell.y][cell.x] = -2
+		_damage_adjacent_obstacles(found)
 		score += found.size() * 10
 		_collapse_board()
 
@@ -480,6 +536,7 @@ func _win_level() -> void:
 	var stars := _calculate_stars()
 	best_stars[current_level] = max(int(best_stars.get(current_level, 0)), stars)
 	unlocked_level = max(unlocked_level, min(100, current_level + 1))
+	_save_progress()
 	message = ""
 	_update_status()
 	queue_redraw()
