@@ -329,7 +329,7 @@ func show_map() -> void:
 			else:
 				btn.text = "🔒"
 			level_buttons.append(btn)
-			var rows := int(ceil(float(count) / float(columns)))
+		var rows := int(ceil(float(count) / float(columns)))
 		y += rows * 58.0 + 20.0
 	map_content_height = y
 	map_item_positions.clear()
