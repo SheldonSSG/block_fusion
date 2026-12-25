@@ -114,6 +114,8 @@ func logout() -> void:
 
 func _refresh_session() -> void:
 	if not _backend_ready():
+		_clear_session()
+		authentication_changed.emit(false, "")
 		return
 	var refreshed := await _request_json("/api/collections/%s/auth-refresh" % USERS_COLLECTION, HTTPClient.METHOD_POST, {}, true)
 	if not bool(refreshed.get("ok", false)):
