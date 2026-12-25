@@ -216,9 +216,9 @@ func _account_authenticate(create_account: bool) -> void:
 		_apply_progress_payload(cloud.get("progress", {}))
 		_save_progress()
 		account_status_label.text = "Аккаунт %s подключён. Прогресс синхронизирован." % AccountService.get_username()
-		_sync_cloud_progress()
 	else:
 		account_status_label.text = "Вход выполнен, но облачный прогресс не загружен: %s" % str(cloud.get("error", "ошибка"))
+	_sync_cloud_progress()
 	account_panel.visible = false
 	show_map()
 
@@ -226,10 +226,11 @@ func _sync_cloud_on_start() -> void:
 	var cloud := await AccountService.load_progress()
 	if not bool(cloud.get("ok", false)):
 		push_warning("Не удалось загрузить облачный прогресс: %s" % str(cloud.get("error", "ошибка")))
+		await _sync_cloud_progress()
 		return
 	_apply_progress_payload(cloud.get("progress", {}))
 	_save_progress()
-	await AccountService.save_progress(_progress_payload())
+	await _sync_cloud_progress()
 	show_map()
 
 func _apply_progress_payload(payload: Dictionary) -> void:
