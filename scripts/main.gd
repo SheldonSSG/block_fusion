@@ -30,7 +30,15 @@ var message := ""
 var message_timer := 0.0
 var level_data: Dictionary = {}
 var map_scroll := 0.0
+var status_refresh_timer := 0.0
 var best_stars: Dictionary = {}
+var account_button: Button
+var account_panel: PanelContainer
+var account_username_input: LineEdit
+var account_password_input: LineEdit
+var account_status_label: Label
+var account_guest_button: Button
+var account_logout_button: Button
 
 var title_label: Label
 var subtitle_label: Label
@@ -41,8 +49,30 @@ var level_buttons: Array[Control] = []
 
 func _ready() -> void:
 	_randomize_board_seed()
+	_load_progress()
 	_build_ui()
 	show_map()
+	await AccountService.wait_until_initialized()
+	if AccountService.is_authenticated():
+		_sync_cloud_on_start()
+
+func _load_progress() -> void:
+	var save := ConfigFile.new()
+	if save.load("user://block_fusion_save.cfg") != OK:
+		return
+	unlocked_level = clampi(int(save.get_value("progress", "unlocked_level", 1)), 1, 100)
+	var saved_stars: Dictionary = save.get_value("progress", "best_stars", {})
+	best_stars.clear()
+	for key in saved_stars.keys():
+		best_stars[int(key)] = clampi(int(saved_stars[key]), 0, 3)
+
+func _save_progress() -> void:
+	var save := ConfigFile.new()
+	save.set_value("progress", "unlocked_level", unlocked_level)
+	save.set_value("progress", "best_stars", best_stars)
+	var error := save.save("user://block_fusion_save.cfg")
+	if error != OK:
+		push_warning("Не удалось сохранить прогресс BLOCK FUSION: %s" % error)
 
 func _randomize_board_seed() -> void:
 	randomize()
@@ -79,6 +109,147 @@ func _build_ui() -> void:
 	back_button.visible = false
 	action_button = _make_button("ИГРАТЬ", Vector2(210, 1080), Vector2(300, 76))
 	action_button.pressed.connect(_on_action_pressed)
+	_build_account_ui()
+
+func _build_account_ui() -> void:
+	account_button = _make_button("АККАУНТ", Vector2(520, 28), Vector2(176, 54))
+	account_button.add_theme_font_size_override("font_size", 17)
+	account_button.pressed.connect(_toggle_account_panel)
+	account_panel = PanelContainer.new()
+	account_panel.position = Vector2(55, 300)
+	account_panel.size = Vector2(610, 500)
+	account_panel.custom_minimum_size = Vector2(610, 500)
+	account_panel.visible = false
+	add_child(account_panel)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 14)
+	account_panel.add_child(layout)
+	var heading := Label.new()
+	heading.text = "АККАУНТ BLOCK FUSION"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", 24)
+	layout.add_child(heading)
+	account_username_input = LineEdit.new()
+	account_username_input.placeholder_text = "Уникальный логин"
+	account_username_input.custom_minimum_size.y = 54
+	layout.add_child(account_username_input)
+	account_password_input = LineEdit.new()
+	account_password_input.placeholder_text = "Пароль (не менее 8 символов)"
+	account_password_input.secret = true
+	account_password_input.custom_minimum_size.y = 54
+	layout.add_child(account_password_input)
+	var buttons := HBoxContainer.new()
+	layout.add_child(buttons)
+	var login := Button.new()
+	login.text = "ВОЙТИ"
+	login.custom_minimum_size = Vector2(0, 58)
+	login.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	login.pressed.connect(_on_account_login)
+	buttons.add_child(login)
+	var register := Button.new()
+	register.text = "РЕГИСТРАЦИЯ"
+	register.custom_minimum_size = Vector2(0, 58)
+	register.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	register.pressed.connect(_on_account_register)
+	buttons.add_child(register)
+	account_status_label = Label.new()
+	account_status_label.text = "Для облачного аккаунта потребуется настроить сервер."
+	account_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	account_status_label.custom_minimum_size.y = 70
+	layout.add_child(account_status_label)
+	account_guest_button = Button.new()
+	account_guest_button.text = "ПРОДОЛЖИТЬ КАК ГОСТЬ"
+	account_guest_button.custom_minimum_size.y = 54
+	account_guest_button.pressed.connect(_continue_as_guest)
+	layout.add_child(account_guest_button)
+	account_logout_button = Button.new()
+	account_logout_button.text = "ВЫЙТИ ИЗ АККАУНТА"
+	account_logout_button.custom_minimum_size.y = 54
+	account_logout_button.pressed.connect(_logout_account)
+	layout.add_child(account_logout_button)
+	var close := Button.new()
+	close.text = "ЗАКРЫТЬ"
+	close.custom_minimum_size.y = 52
+	close.pressed.connect(func(): account_panel.visible = false)
+	layout.add_child(close)
+
+func _toggle_account_panel() -> void:
+	account_panel.visible = not account_panel.visible
+	if account_panel.visible:
+		var authenticated := AccountService.is_authenticated()
+		account_guest_button.visible = not authenticated
+		account_logout_button.visible = authenticated
+		if authenticated:
+			account_status_label.text = "Вы вошли как %s. Прогресс синхронизируется с облаком." % AccountService.get_username()
+		else:
+			account_status_label.text = "Гостевой режим сохраняет прогресс только на этом устройстве."
+			
+func _continue_as_guest() -> void:
+	account_panel.visible = false
+	show_map()
+
+func _logout_account() -> void:
+	AccountService.logout()
+	account_panel.visible = false
+	show_map()
+
+func _on_account_login() -> void:
+	_account_authenticate(false)
+
+func _on_account_register() -> void:
+	_account_authenticate(true)
+
+func _account_authenticate(create_account: bool) -> void:
+	var username := account_username_input.text.strip_edges()
+	var password := account_password_input.text
+	account_status_label.text = "Подключаемся..."
+	var result: Dictionary
+	if create_account:
+		result = await AccountService.register_user(username, password)
+	else:
+		result = await AccountService.login_user(username, password)
+	if not bool(result.get("ok", false)):
+		account_status_label.text = str(result.get("error", "Не удалось выполнить запрос."))
+		return
+	account_status_label.text = "Вход выполнен: %s. Загружаем прогресс..." % AccountService.get_username()
+	var cloud := await AccountService.load_progress()
+	if bool(cloud.get("ok", false)):
+		_apply_progress_payload(cloud.get("progress", {}))
+		_save_progress()
+		account_status_label.text = "Аккаунт %s подключён. Прогресс синхронизирован." % AccountService.get_username()
+	else:
+		account_status_label.text = "Вход выполнен, но облачный прогресс не загружен: %s" % str(cloud.get("error", "ошибка"))
+	_sync_cloud_progress()
+	account_panel.visible = false
+	show_map()
+
+func _sync_cloud_on_start() -> void:
+	var cloud := await AccountService.load_progress()
+	if not bool(cloud.get("ok", false)):
+		push_warning("Не удалось загрузить облачный прогресс: %s" % str(cloud.get("error", "ошибка")))
+		await _sync_cloud_progress()
+		return
+	_apply_progress_payload(cloud.get("progress", {}))
+	_save_progress()
+	await _sync_cloud_progress()
+	show_map()
+
+func _apply_progress_payload(payload: Dictionary) -> void:
+	unlocked_level = max(unlocked_level, clampi(int(payload.get("unlocked_level", 1)), 1, 100))
+	var cloud_stars: Dictionary = payload.get("best_stars", {})
+	for key in cloud_stars.keys():
+		var level := int(key)
+		best_stars[level] = max(int(best_stars.get(level, 0)), clampi(int(cloud_stars[key]), 0, 3))
+
+func _progress_payload() -> Dictionary:
+	return {"unlocked_level": unlocked_level, "best_stars": best_stars}
+
+func _sync_cloud_progress() -> void:
+	if not AccountService.is_authenticated():
+		return
+	var result := await AccountService.save_progress(_progress_payload())
+	if not bool(result.get("ok", false)):
+		push_warning("Не удалось синхронизировать прогресс: %s" % str(result.get("error", "ошибка")))
 
 func _make_button(caption: String, pos: Vector2, dimensions: Vector2) -> Button:
 	var b := Button.new()
@@ -110,6 +281,7 @@ func show_map() -> void:
 		if is_instance_valid(node): node.visible = true
 	back_button.visible = false
 	action_button.visible = false
+	account_button.visible = true
 	title_label.text = "BLOCK FUSION"
 	subtitle_label.text = "ГЛАВА 1 · ПРОБУЖДЕНИЕ СТИХИЙ"
 	status_label.text = "Открыт уровень: %d / 100" % unlocked_level
@@ -145,7 +317,8 @@ func show_map() -> void:
 			btn.add_theme_font_size_override("font_size", 16)
 			btn.disabled = level > unlocked_level
 			if level <= unlocked_level:
-				btn.text = ("★" if best_stars.get(level, 0) > 0 else str(level))
+				var stars := int(best_stars.get(level, 0))
+				btn.text = "%d ★" % level if stars > 0 else str(level)
 				btn.pressed.connect(_start_level.bind(level))
 			else:
 				btn.text = "🔒"
@@ -155,6 +328,8 @@ func show_map() -> void:
 	queue_redraw()
 
 func _start_level(level: int) -> void:
+	account_panel.visible = false
+	account_button.visible = false
 	action_button.visible = false
 	for node in level_buttons:
 		if is_instance_valid(node): node.visible = false
@@ -164,6 +339,7 @@ func _start_level(level: int) -> void:
 	visited_cells.clear()
 	chain.clear()
 	elapsed = 0.0
+	status_refresh_timer = 0.0
 	moves = 0
 	score = 0
 	boss_max_hp = int(level_data.get("boss_hp", 0))
@@ -173,13 +349,11 @@ func _start_level(level: int) -> void:
 	level_failed = false
 	message = ""
 	for y in range(GRID):
-		var row: Array = []
 		var visit_row: Array = []
 		for x in range(GRID):
-			row.append(randi_range(0, 3))
 			visit_row.append(false)
-		board.append(row)
 		visited_cells.append(visit_row)
+	_generate_clean_board()
 	var obstacle_count := int(level_data.get("obstacles", 0))
 	while obstacle_count > 0:
 		var ox := randi_range(0, GRID - 1)
@@ -188,6 +362,8 @@ func _start_level(level: int) -> void:
 			board[oy][ox] = -1
 			obstacle_count -= 1
 	obstacles_left = int(level_data.get("obstacles", 0))
+	if not _has_available_move():
+		_reshuffle_board()
 	screen = "game"
 	back_button.visible = true
 	action_button.visible = false
@@ -209,12 +385,15 @@ func _get_level_data(level: int) -> Dictionary:
 		kind = [2, 1, 0, 3, 2][(level - 51) % 5]
 	else:
 		kind = [1, 2, 0, 3, 1][(level - 76) % 5]
-	var d := {"type": kind, "time": 60.0, "target_score": 900 + level * 65, "obstacles": 5 + int(level / 5), "boss_hp": 0}
+	var obstacle_count := 5 + int(level / 5) if kind == 2 else 0
+	var move_limit := 0
+	if level >= 11 and level <= 30 and kind == 2:
+		move_limit = maxi(15, 20 - int((level - 11) / 5))
+	var d := {"type": kind, "time": max(50.0, 70.0 - float(level) * 0.2), "target_score": 350 + level * 12, "obstacles": obstacle_count, "boss_hp": 0, "move_limit": move_limit}
 	if kind == 0:
 		d["description"] = "Затронь энергией все 100 клеток"
 	elif kind == 1:
-		d["description"] = "Набери %d очков за 60 секунд" % d["target_score"]
-		d["time"] = max(35.0, 65.0 - float(level) * 0.25)
+		d["description"] = "Набери %d очков за %d секунд" % [d["target_score"], int(ceil(float(d["time"])))]
 	elif kind == 2:
 		d["description"] = "Уничтожь все препятствия: %d" % d["obstacles"]
 	elif kind == 3:
@@ -232,14 +411,12 @@ func _zone_for_level(level: int) -> String:
 func _process(delta: float) -> void:
 	if screen == "game" and not level_won and not level_failed and int(level_data.type) == 1:
 		elapsed += delta
-		if elapsed >= float(level_data.time):
-			level_failed = true
-			action_button.visible = true
-			action_button.position = Vector2(210, 800)
-			action_button.text = "ПОПРОБОВАТЬ ЕЩЁ РАЗ"
-			message = "ВРЕМЯ ВЫШЛО"
+		status_refresh_timer += delta
+		if status_refresh_timer >= 0.25:
+			status_refresh_timer = 0.0
 			_update_status()
-			queue_redraw()
+		if elapsed >= float(level_data.time):
+			_fail_level("ВРЕМЯ ВЫШЛО")
 	if message_timer > 0.0:
 		message_timer -= delta
 		if message_timer <= 0.0 and message != "":
@@ -255,6 +432,9 @@ func _update_status() -> void:
 		1: extra = "Очки: %d / %d · Осталось: %d сек" % [score, int(level_data.target_score), max(0, int(ceil(float(level_data.time) - elapsed)))]
 		2: extra = "Преград осталось: %d" % obstacles_left
 		3: extra = "Босс: %d / %d HP" % [boss_hp, boss_max_hp]
+	var move_limit := int(level_data.get("move_limit", 0))
+	if move_limit > 0:
+		extra += "\nОсталось ходов: %d" % max(0, move_limit - moves)
 	status_label.text = objective + "\n" + extra
 
 func _visited_count() -> int:
@@ -283,9 +463,9 @@ func _draw_map_backdrop() -> void:
 		draw_circle(Vector2(650 - (i % 2) * 260, y + 30), 38, Color("#1a2a43"))
 
 func _draw_board() -> void:
-	var available_w := min(size.x - 36.0, size.y - 390.0)
+	var available_w: float = minf(size.x - 36.0, size.y - 390.0)
 	cell_size = available_w / float(GRID)
-	var left := (size.x - available_w) / 2.0
+	var left: float = (size.x - available_w) / 2.0
 	var top := 260.0
 	board_rect = Rect2(Vector2(left, top), Vector2(available_w, available_w))
 	draw_rect(board_rect.grow(10), Color("#263a58"), true, 22)
@@ -329,7 +509,7 @@ func _draw_result() -> void:
 
 func _calculate_stars() -> int:
 	if int(level_data.type) == 1:
-		var ratio := float(score) / max(1.0, float(level_data.target_score))
+		var ratio: float = float(score) / maxf(1.0, float(level_data.target_score))
 		if ratio >= 1.8: return 3
 		if ratio >= 1.3: return 2
 		return 1
@@ -408,6 +588,7 @@ func _resolve_chain() -> void:
 					targets.append(Vector2i(center.x, i))
 	var removed := 0
 	var unique := {}
+	var destroyed_cells: Array[Vector2i] = []
 	for p in targets:
 		if p.x < 0 or p.y < 0 or p.x >= GRID or p.y >= GRID: continue
 		var key := str(p.x) + ":" + str(p.y)
@@ -418,13 +599,20 @@ func _resolve_chain() -> void:
 			removed += 1
 		elif board[p.y][p.x] >= 0:
 			removed += 1
+			destroyed_cells.append(p)
 			if int(level_data.type) == 0: visited_cells[p.y][p.x] = true
 			if int(level_data.type) == 3 and boss_hp > 0: boss_hp -= 1
 		board[p.y][p.x] = -2
+	_damage_adjacent_obstacles(destroyed_cells)
 	score += removed * 10 + chain.size() * 5
 	_collapse_board()
 	_process_cascades()
+	if not _has_available_move():
+		_reshuffle_board()
 	_check_win()
+	var move_limit := int(level_data.get("move_limit", 0))
+	if not level_won and move_limit > 0 and moves >= move_limit:
+		_fail_level("ХОДЫ ЗАКОНЧИЛИСЬ")
 	_update_status()
 
 func _collapse_board() -> void:
@@ -436,28 +624,150 @@ func _collapse_board() -> void:
 		for y in range(GRID - 1, -1, -1):
 			board[y][x] = kept[GRID - 1 - y]
 
+func _damage_adjacent_obstacles(destroyed_cells: Array[Vector2i]) -> void:
+	# A blast damages each adjacent obstacle once. Diagonal neighbours count too.
+	var directions: Array[Vector2i] = [
+		Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
+		Vector2i(-1, 0), Vector2i(1, 0),
+		Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)
+	]
+	for cell in destroyed_cells:
+		for direction in directions:
+			var neighbour: Vector2i = cell + direction
+			if neighbour.x < 0 or neighbour.y < 0 or neighbour.x >= GRID or neighbour.y >= GRID:
+				continue
+			if board[neighbour.y][neighbour.x] == -1:
+				board[neighbour.y][neighbour.x] = -2
+				obstacles_left = max(0, obstacles_left - 1)
+
+func _generate_clean_board() -> void:
+	# A repeating four-colour pattern avoids horizontal, vertical and diagonal runs.
+	# Random colour remapping keeps the initial board from looking identical every time.
+	var palette: Array[int] = [0, 1, 2, 3]
+	palette.shuffle()
+	board.clear()
+	for y in range(GRID):
+		var row: Array = []
+		for x in range(GRID):
+			row.append(palette[(x + 2 * y) % 4])
+		board.append(row)
+	_add_guaranteed_chain(false)
+
+func _add_guaranteed_chain(preserve_obstacles: bool) -> void:
+	# Place three connected equal elements while rejecting any straight auto-match.
+	var base: Array = board.duplicate(true)
+	for y in range(GRID - 1):
+		for x in range(GRID - 1):
+			var cells: Array[Vector2i] = [
+				Vector2i(x, y), Vector2i(x + 1, y),
+				Vector2i(x, y + 1), Vector2i(x + 1, y + 1)
+			]
+			for omitted in range(4):
+				var chain_cells: Array[Vector2i] = []
+				for i in range(4):
+					if i == omitted:
+						continue
+					var cell: Vector2i = cells[i]
+					if preserve_obstacles and base[cell.y][cell.x] == -1:
+						chain_cells.clear()
+						break
+					chain_cells.append(cell)
+				if chain_cells.size() != 3:
+					continue
+				for element in range(4):
+					board = base.duplicate(true)
+					for cell in chain_cells:
+						board[cell.y][cell.x] = element
+					if _find_auto_matches().is_empty() and _has_available_move():
+						return
+	board = base
+
+func _has_available_move() -> bool:
+	# A legal chain exists whenever any 8-connected component has at least 3 cells.
+	var visited := {}
+	var directions: Array[Vector2i] = [
+		Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
+		Vector2i(-1, 0), Vector2i(1, 0),
+		Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)
+	]
+	for y in range(GRID):
+		for x in range(GRID):
+			var start := Vector2i(x, y)
+			var element: int = board[y][x]
+			if element < 0 or visited.has(start):
+				continue
+			var stack: Array[Vector2i] = [start]
+			visited[start] = true
+			var component_size := 0
+			while not stack.is_empty():
+				var cell: Vector2i = stack.pop_back()
+				component_size += 1
+				if component_size >= 3:
+					return true
+				for direction in directions:
+					var neighbour := cell + direction
+					if neighbour.x < 0 or neighbour.y < 0 or neighbour.x >= GRID or neighbour.y >= GRID:
+						continue
+					if visited.has(neighbour) or board[neighbour.y][neighbour.x] != element:
+						continue
+					visited[neighbour] = true
+					stack.append(neighbour)
+	return false
+
+func _reshuffle_board() -> void:
+	# Keep obstacle positions and rebuild a match-free pattern with one legal chain.
+	for y in range(GRID):
+		for x in range(GRID):
+			if board[y][x] != -1:
+				board[y][x] = (x + 2 * y) % 4
+	_add_guaranteed_chain(true)
+	message = "НЕТ ХОДОВ · ПОЛЕ ПЕРЕМЕШАНО"
+	message_timer = 2.0
+
+func _find_auto_matches() -> Array[Vector2i]:
+	# Automatic cascades use straight runs of 3+ (horizontal, vertical, or diagonal).
+	var found := {}
+	var directions: Array[Vector2i] = [
+		Vector2i.RIGHT, Vector2i.DOWN,
+		Vector2i(1, 1), Vector2i(-1, 1)
+	]
+	for y in range(GRID):
+		for x in range(GRID):
+			var start := Vector2i(x, y)
+			var element: int = board[y][x]
+			if element < 0:
+				continue
+			for direction in directions:
+				var previous := start - direction
+				if previous.x >= 0 and previous.y >= 0 and previous.x < GRID and previous.y < GRID:
+					if board[previous.y][previous.x] == element:
+						continue
+				var run: Array[Vector2i] = [start]
+				var next := start + direction
+				while next.x >= 0 and next.y >= 0 and next.x < GRID and next.y < GRID and board[next.y][next.x] == element:
+					run.append(next)
+					next += direction
+				if run.size() >= 3:
+					for cell in run:
+						found[cell] = true
+	var result: Array[Vector2i] = []
+	for cell in found.keys():
+		result.append(cell)
+	return result
+
 func _process_cascades() -> void:
-	# Small automatic-match resolver, capped to prevent endless chains.
-	for wave in range(4):
-		var found: Array[Vector2i] = []
-		for y in range(GRID):
-			for x in range(GRID):
-				var e: int = board[y][x]
-				if e < 0: continue
-				var group := [Vector2i(x,y)]
-				for d in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1,1), Vector2i(-1,1)]:
-					var q := Vector2i(x,y) + d
-					if q.x >= 0 and q.y >= 0 and q.x < GRID and q.y < GRID and board[q.y][q.x] == e:
-						group.append(q)
-				if group.size() >= 3:
-					for p in group:
-						if not found.has(p): found.append(p)
-		if found.is_empty(): break
-		for p in found:
-			if int(level_data.type) == 0: visited_cells[p.y][p.x] = true
-			if int(level_data.type) == 3 and boss_hp > 0: boss_hp -= 1
-			if board[p.y][p.x] == -1: obstacles_left = max(0, obstacles_left - 1)
-			board[p.y][p.x] = -2
+	# Resolve straight automatic matches, capped to prevent endless cascades.
+	for wave in range(10):
+		var found := _find_auto_matches()
+		if found.is_empty():
+			break
+		for cell in found:
+			if int(level_data.type) == 0:
+				visited_cells[cell.y][cell.x] = true
+			if int(level_data.type) == 3 and boss_hp > 0:
+				boss_hp -= 1
+			board[cell.y][cell.x] = -2
+		_damage_adjacent_obstacles(found)
 		score += found.size() * 10
 		_collapse_board()
 
@@ -472,6 +782,17 @@ func _check_win() -> void:
 		3:
 			if boss_hp <= 0: _win_level()
 
+func _fail_level(reason: String) -> void:
+	if level_won or level_failed:
+		return
+	level_failed = true
+	action_button.visible = true
+	action_button.position = Vector2(210, 1050)
+	action_button.text = "ПОПРОБОВАТЬ ЕЩЁ РАЗ"
+	message = reason
+	_update_status()
+	queue_redraw()
+
 func _win_level() -> void:
 	level_won = true
 	action_button.visible = true
@@ -480,6 +801,8 @@ func _win_level() -> void:
 	var stars := _calculate_stars()
 	best_stars[current_level] = max(int(best_stars.get(current_level, 0)), stars)
 	unlocked_level = max(unlocked_level, min(100, current_level + 1))
+	_save_progress()
+	_sync_cloud_progress()
 	message = ""
 	_update_status()
 	queue_redraw()
