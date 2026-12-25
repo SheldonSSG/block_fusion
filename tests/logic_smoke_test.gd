@@ -6,6 +6,7 @@ func _initialize() -> void:
 	call_deferred("_run_tests")
 
 func _run_tests() -> void:
+	print("BLOCK FUSION DIAGNOSTIC TEST RUN")
 	var game: Variant = Control.new()
 	game.set_script(load("res://scripts/main.gd"))
 	root.add_child(game)
