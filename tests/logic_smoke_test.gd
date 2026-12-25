@@ -9,6 +9,7 @@ func _run_tests() -> void:
 	print("BLOCK FUSION DIAGNOSTIC TEST RUN")
 	var game: Variant = Control.new()
 	game.set_script(load("res://scripts/main.gd"))
+	game.size = Vector2(720, 1280)
 	root.add_child(game)
 	await process_frame
 	game._start_level(1)
@@ -97,6 +98,11 @@ func _run_tests() -> void:
 	_expect(game.best_stars[1] == 3 and game.best_stars[3] == 2, "cloud stars merge by best result")
 
 	game.show_map()
+	var map_first_y: float = game.level_buttons[0].position.y
+	game._scroll_map(80.0)
+	_expect(game.map_scroll > 0.0 and game.level_buttons[0].position.y < map_first_y, "level map scroll moves the map content")
+	game.map_scroll = 0.0
+	game._update_map_scroll()
 	game._toggle_account_panel()
 	_expect(game.account_guest_button.visible and not game.account_logout_button.visible, "guest option is available when signed out")
 	game._continue_as_guest()
