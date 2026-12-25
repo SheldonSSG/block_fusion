@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          godot --headless --path . --script res://tests/logic_smoke_test.gd 2>&1 | tee test-logs/logic-tests.log
+          timeout 90s godot --headless --path . --script res://tests/logic_smoke_test.gd 2>&1 | tee test-logs/logic-tests.log
           status=${PIPESTATUS[0]}
           echo "exit_code=$status" >> "$GITHUB_OUTPUT"
           exit "$status"
