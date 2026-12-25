@@ -30,6 +30,12 @@ var message := ""
 var message_timer := 0.0
 var level_data: Dictionary = {}
 var map_scroll := 0.0
+var map_content_height := 0.0
+var map_item_positions: Array[Vector2] = []
+var map_touch_active := false
+var map_touch_last_y := 0.0
+var map_touch_start_y := 0.0
+var map_touch_scrolling := false
 var status_refresh_timer := 0.0
 var best_stars: Dictionary = {}
 var account_button: Button
@@ -323,8 +329,29 @@ func show_map() -> void:
 			else:
 				btn.text = "🔒"
 			level_buttons.append(btn)
-		var rows := int(ceil(float(count) / float(columns)))
+			var rows := int(ceil(float(count) / float(columns)))
 		y += rows * 58.0 + 20.0
+	map_content_height = y
+	map_item_positions.clear()
+	for node in level_buttons:
+		map_item_positions.append(node.position)
+	_update_map_scroll()
+	queue_redraw()
+
+func _update_map_scroll() -> void:
+	var visible_height := maxf(0.0, size.y - 120.0)
+	var max_scroll := maxf(0.0, map_content_height - visible_height)
+	map_scroll = clampf(map_scroll, 0.0, max_scroll)
+	for i in range(level_buttons.size()):
+		var node := level_buttons[i]
+		if is_instance_valid(node):
+			node.position = Vector2(map_item_positions[i].x, map_item_positions[i].y - map_scroll)
+
+func _scroll_map(amount: float) -> void:
+	if screen != "map" or account_panel.visible:
+		return
+	map_scroll += amount
+	_update_map_scroll()
 	queue_redraw()
 
 func _start_level(level: int) -> void:
@@ -518,6 +545,33 @@ func _calculate_stars() -> int:
 	return 1
 
 func _input(event: InputEvent) -> void:
+	if screen == "map":
+		if account_panel.visible:
+			return
+		if event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_scroll_map(-110.0)
+				get_viewport().set_input_as_handled()
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_scroll_map(110.0)
+				get_viewport().set_input_as_handled()
+		elif event is InputEventScreenTouch:
+			if event.pressed:
+				map_touch_active = event.position.y > 160.0
+				map_touch_last_y = event.position.y
+				map_touch_start_y = event.position.y
+				map_touch_scrolling = false
+			else:
+				map_touch_active = false
+				map_touch_scrolling = false
+		elif event is InputEventScreenDrag and map_touch_active:
+			if absf(event.position.y - map_touch_start_y) > 12.0:
+				map_touch_scrolling = true
+			if map_touch_scrolling:
+				_scroll_map(map_touch_last_y - event.position.y)
+				get_viewport().set_input_as_handled()
+			map_touch_last_y = event.position.y
+		return
 	if screen != "game" or level_won or level_failed: return
 	if event is InputEventScreenTouch:
 		if event.pressed: _begin_drag(event.position)
