@@ -103,6 +103,112 @@ func _build_ui() -> void:
 	back_button.visible = false
 	action_button = _make_button("ИГРАТЬ", Vector2(210, 1080), Vector2(300, 76))
 	action_button.pressed.connect(_on_action_pressed)
+	_build_account_ui()
+
+func _build_account_ui() -> void:
+	account_button = _make_button("АККАУНТ", Vector2(520, 28), Vector2(176, 54))
+	account_button.add_theme_font_size_override("font_size", 17)
+	account_button.pressed.connect(_toggle_account_panel)
+	account_panel = PanelContainer.new()
+	account_panel.position = Vector2(55, 300)
+	account_panel.size = Vector2(610, 430)
+	account_panel.custom_minimum_size = Vector2(610, 430)
+	account_panel.visible = false
+	add_child(account_panel)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 14)
+	account_panel.add_child(layout)
+	var heading := Label.new()
+	heading.text = "АККАУНТ BLOCK FUSION"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", 24)
+	layout.add_child(heading)
+	account_username_input = LineEdit.new()
+	account_username_input.placeholder_text = "Уникальный логин"
+	account_username_input.custom_minimum_size.y = 54
+	layout.add_child(account_username_input)
+	account_password_input = LineEdit.new()
+	account_password_input.placeholder_text = "Пароль (не менее 8 символов)"
+	account_password_input.secret = true
+	account_password_input.custom_minimum_size.y = 54
+	layout.add_child(account_password_input)
+	var buttons := HBoxContainer.new()
+	layout.add_child(buttons)
+	var login := Button.new()
+	login.text = "ВОЙТИ"
+	login.custom_minimum_size = Vector2(0, 58)
+	login.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	login.pressed.connect(_on_account_login)
+	buttons.add_child(login)
+	var register := Button.new()
+	register.text = "РЕГИСТРАЦИЯ"
+	register.custom_minimum_size = Vector2(0, 58)
+	register.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	register.pressed.connect(_on_account_register)
+	buttons.add_child(register)
+	account_status_label = Label.new()
+	account_status_label.text = "Для облачного аккаунта потребуется настроить сервер."
+	account_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	account_status_label.custom_minimum_size.y = 70
+	layout.add_child(account_status_label)
+	var close := Button.new()
+	close.text = "ЗАКРЫТЬ"
+	close.custom_minimum_size.y = 52
+	close.pressed.connect(func(): account_panel.visible = false)
+	layout.add_child(close)
+
+func _toggle_account_panel() -> void:
+	account_panel.visible = not account_panel.visible
+	if account_panel.visible:
+		if AccountService.is_authenticated():
+			account_status_label.text = "Вы вошли как %s" % AccountService.get_username()
+		else:
+			account_status_label.text = "Локальная игра доступна без аккаунта. Для регистрации нужен сервер."
+
+func _on_account_login() -> void:
+	_account_authenticate(false)
+
+func _on_account_register() -> void:
+	_account_authenticate(true)
+
+func _account_authenticate(create_account: bool) -> void:
+	var username := account_username_input.text.strip_edges()
+	var password := account_password_input.text
+	account_status_label.text = "Подключаемся..."
+	var result: Dictionary
+	if create_account:
+		result = await AccountService.register_user(username, password)
+	else:
+		result = await AccountService.login_user(username, password)
+	if not bool(result.get("ok", false)):
+		account_status_label.text = str(result.get("error", "Не удалось выполнить запрос."))
+		return
+	account_status_label.text = "Вход выполнен: %s. Загружаем прогресс..." % AccountService.get_username()
+	var cloud := await AccountService.load_progress()
+	if bool(cloud.get("ok", false)):
+		_apply_progress_payload(cloud.get("progress", {}))
+		_save_progress()
+		account_status_label.text = "Аккаунт %s подключён. Прогресс синхронизирован." % AccountService.get_username()
+	else:
+		account_status_label.text = "Вход выполнен, но облачный прогресс не загружен: %s" % str(cloud.get("error", "ошибка"))
+	show_map()
+
+func _apply_progress_payload(payload: Dictionary) -> void:
+	unlocked_level = clampi(int(payload.get("unlocked_level", unlocked_level)), 1, 100)
+	var cloud_stars: Dictionary = payload.get("best_stars", {})
+	for key in cloud_stars.keys():
+		var level := int(key)
+		best_stars[level] = max(int(best_stars.get(level, 0)), clampi(int(cloud_stars[key]), 0, 3))
+
+func _progress_payload() -> Dictionary:
+	return {"unlocked_level": unlocked_level, "best_stars": best_stars}
+
+func _sync_cloud_progress() -> void:
+	if not AccountService.is_authenticated():
+		return
+	var result := await AccountService.save_progress(_progress_payload())
+	if not bool(result.get("ok", false)):
+		push_warning("Не удалось синхронизировать прогресс: %s" % str(result.get("error", "ошибка")))
 
 func _make_button(caption: String, pos: Vector2, dimensions: Vector2) -> Button:
 	var b := Button.new()
