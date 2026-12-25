@@ -73,6 +73,14 @@ func _run_tests() -> void:
 	_expect(game.unlocked_level == 5, "cloud progress cannot roll back local unlocked level")
 	_expect(game.best_stars[1] == 3 and game.best_stars[3] == 2, "cloud stars merge by best result")
 
+	game.show_map()
+	game._toggle_account_panel()
+	_expect(game.account_guest_button.visible and not game.account_logout_button.visible, "guest option is available when signed out")
+	game._continue_as_guest()
+	game.unlocked_level = 5
+	game._logout_account()
+	_expect(game.unlocked_level == 5, "logging out preserves local guest progress")
+
 	var levels_valid := true
 	for level in range(1, 101):
 		var data: Dictionary = game._get_level_data(level)
