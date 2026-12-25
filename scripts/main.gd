@@ -208,7 +208,7 @@ func _sync_cloud_on_start() -> void:
 	show_map()
 
 func _apply_progress_payload(payload: Dictionary) -> void:
-	unlocked_level = clampi(int(payload.get("unlocked_level", unlocked_level)), 1, 100)
+	unlocked_level = max(unlocked_level, clampi(int(payload.get("unlocked_level", 1)), 1, 100))
 	var cloud_stars: Dictionary = payload.get("best_stars", {})
 	for key in cloud_stars.keys():
 		var level := int(key)
