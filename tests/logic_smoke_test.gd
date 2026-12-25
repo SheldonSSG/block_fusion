@@ -97,6 +97,7 @@ func _run_tests() -> void:
 	_expect(game.unlocked_level == 5, "cloud progress cannot roll back local unlocked level")
 	_expect(game.best_stars[1] == 3 and game.best_stars[3] == 2, "cloud stars merge by best result")
 
+	game.size = Vector2(720, 1000)
 	game.show_map()
 	var map_first_y: float = game.level_buttons[0].position.y
 	game._scroll_map(80.0)
