@@ -19,6 +19,8 @@ func _ready() -> void:
 	_http.timeout = 15.0
 	add_child(_http)
 	_load_session()
+	if not _token.is_empty():
+		await _refresh_session()
 
 func is_authenticated() -> bool:
 	return not _token.is_empty() and not _user_id.is_empty()
@@ -100,6 +102,25 @@ func save_progress(progress: Dictionary) -> Dictionary:
 func logout() -> void:
 	_clear_session()
 	authentication_changed.emit(false, "")
+
+func _refresh_session() -> void:
+	if not _backend_ready():
+		return
+	var refreshed := await _request_json("/api/collections/%s/auth-refresh" % USERS_COLLECTION, HTTPClient.METHOD_POST, {}, true)
+	if not bool(refreshed.get("ok", false)):
+		_clear_session()
+		return
+	var data: Dictionary = refreshed.get("data", {})
+	var record: Dictionary = data.get("record", {})
+	var new_token := str(data.get("token", ""))
+	if new_token.is_empty():
+		_clear_session()
+		return
+	_token = new_token
+	_user_id = str(record.get("id", _user_id))
+	_username = str(record.get("username", _username))
+	_save_session()
+	authentication_changed.emit(true, _username)
 
 func _backend_ready() -> bool:
 	return not backend_url.is_empty() and backend_url.begins_with("https://")
