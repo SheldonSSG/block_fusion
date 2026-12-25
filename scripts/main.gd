@@ -49,6 +49,7 @@ func _ready() -> void:
 	_load_progress()
 	_build_ui()
 	show_map()
+	await AccountService.wait_until_initialized()
 	if AccountService.is_authenticated():
 		_sync_cloud_on_start()
 
