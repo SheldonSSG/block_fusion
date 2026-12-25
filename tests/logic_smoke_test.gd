@@ -155,7 +155,10 @@ func _run_tests() -> void:
 	game.board[0][0] = 0
 	game.board[0][1] = 0
 	game.board[1][0] = 0
-	game.chain = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)]
+	game.chain.clear()
+	game.chain.append(Vector2i(0, 0))
+	game.chain.append(Vector2i(1, 0))
+	game.chain.append(Vector2i(0, 1))
 	var boss_hp_before: int = game.boss_hp
 	game._resolve_chain()
 	_expect(game.boss_hp < boss_hp_before, "clearing a chain damages the boss")
