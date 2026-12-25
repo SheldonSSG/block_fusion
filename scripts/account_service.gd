@@ -27,7 +27,7 @@ func get_username() -> String:
 	return _username
 
 func register_user(username: String, password: String) -> Dictionary:
-	var clean_name := username.strip_edges()
+	var clean_name := username.strip_edges().to_lower()
 	if clean_name.length() < 3 or clean_name.length() > 20 or not clean_name.is_valid_identifier():
 		return {"ok": false, "error": "Логин: 3–20 символов, только латинские буквы, цифры и подчёркивание; первый символ не должен быть цифрой."}
 	if password.length() < 8:
@@ -37,7 +37,9 @@ func register_user(username: String, password: String) -> Dictionary:
 	var created := await _request_json("/api/collections/%s/records" % USERS_COLLECTION, HTTPClient.METHOD_POST, {"username": clean_name, "password": password, "passwordConfirm": password})
 	if not bool(created.get("ok", false)):
 		var err := str(created.get("error", "Не удалось создать аккаунт."))
-		if err.to_lower().contains("username") or err.to_lower().contains("unique"):
+		var error_data: Dictionary = created.get("data", {})
+		var field_errors: Dictionary = error_data.get("data", {})
+		if field_errors.has("username") or err.to_lower().contains("username") or err.to_lower().contains("unique"):
 			err = "Этот логин уже занят. Придумай другой."
 		return {"ok": false, "error": err}
 	return await login_user(clean_name, password)
@@ -45,7 +47,7 @@ func register_user(username: String, password: String) -> Dictionary:
 func login_user(username: String, password: String) -> Dictionary:
 	if not _backend_ready():
 		return {"ok": false, "error": "Сервер аккаунтов не настроен. Пока можно играть локально."}
-	var response := await _request_json("/api/collections/%s/auth-with-password" % USERS_COLLECTION, HTTPClient.METHOD_POST, {"identity": username.strip_edges(), "password": password})
+	var response := await _request_json("/api/collections/%s/auth-with-password" % USERS_COLLECTION, HTTPClient.METHOD_POST, {"identity": username.strip_edges().to_lower(), "password": password})
 	if not bool(response.get("ok", false)):
 		return {"ok": false, "error": "Неверный логин или пароль."}
 	var data: Dictionary = response.get("data", {})
