@@ -25,11 +25,11 @@ Set API rules so a signed-in user can only list/view/update/delete their own row
 
 - List rule: `@request.auth.id != '' && owner = @request.auth.id`
 - View rule: `@request.auth.id != '' && owner = @request.auth.id`
-- Create rule: `@request.auth.id != '' && owner = @request.auth.id`
+- Create rule: `@request.auth.id != '' && @request.body.owner = @request.auth.id`
 - Update rule: `@request.auth.id != '' && owner = @request.auth.id`
 - Delete rule: `@request.auth.id != '' && owner = @request.auth.id`
 
-Leave public access disabled. The game client sends the authenticated record owner ID; the server rules, not client-side checks, enforce ownership.
+Add a unique index in the collection's SQL indexes: `CREATE UNIQUE INDEX idx_player_progress_owner ON player_progress (owner)`. This prevents duplicate progress rows for one account. Leave public access disabled. The game client sends the authenticated record owner ID; the server rules, not client-side checks, enforce ownership.
 
 ## 3. Configure the game
 
