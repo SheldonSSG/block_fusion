@@ -18,7 +18,7 @@ func _run_tests() -> void:
 	for y in range(10):
 		var row: Array = []
 		for x in range(10):
-			row.append((x + y) % 4)
+			row.append((x % 2) + (y % 2) * 2)
 		game.board.append(row)
 	game.board[2][2] = 0
 	game.board[2][3] = 0
