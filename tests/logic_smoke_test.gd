@@ -6,7 +6,7 @@ func _initialize() -> void:
 	call_deferred("_run_tests")
 
 func _run_tests() -> void:
-	var game := Control.new()
+	var game: Variant = Control.new()
 	game.set_script(load("res://scripts/main.gd"))
 	root.add_child(game)
 	await process_frame
@@ -45,7 +45,7 @@ func _run_tests() -> void:
 	game.board[4][4] = 2
 	game.board[5][5] = 2
 	game.board[6][6] = 2
-	var matches: Array[Vector2i] = game._find_auto_matches()
+	var matches: Array = game._find_auto_matches()
 	_expect(matches.has(Vector2i(0, 0)) and matches.has(Vector2i(0, 2)), "horizontal automatic match is detected")
 	_expect(matches.has(Vector2i(4, 4)) and matches.has(Vector2i(6, 6)), "diagonal automatic match is detected")
 
