@@ -124,6 +124,43 @@ func _run_tests() -> void:
 			levels_valid = levels_valid and int(data.get("move_limit", 0)) == 0
 	_expect(levels_valid, "all 100 levels have valid mission data and move limits")
 
+	# A timed mission must stop on timeout and a retry must fully reset its state.
+	game._start_level(2)
+	_expect(int(game.level_data.type) == 1, "level 2 is a timed mission")
+	game._process(float(game.level_data.time) + 1.0)
+	_expect(game.level_failed, "timed mission fails when its timer expires")
+	game._on_action_pressed()
+	_expect(not game.level_failed and game.elapsed == 0.0 and game.moves == 0, "retry resets timed mission state")
+
+	# Boss damage is applied for each cleared element in the selected chain.
+	game._start_level(10)
+	_expect(int(game.level_data.type) == 3 and game.boss_hp > 0, "level 10 starts with a boss")
+	game.board.clear()
+	for y in range(10):
+		var row: Array = []
+		for x in range(10):
+			row.append((x + 2 * y) % 4)
+		game.board.append(row)
+	game.board[0][0] = 0
+	game.board[0][1] = 0
+	game.board[1][0] = 0
+	game.chain = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)]
+	var boss_hp_before: int = game.boss_hp
+	game._resolve_chain()
+	_expect(game.boss_hp < boss_hp_before, "clearing a chain damages the boss")
+	_expect(game.moves == 1, "a completed chain counts as one move")
+
+	# A completed all-cells mission awards progress and unlocks the next level.
+	game._start_level(1)
+	game.visited_cells.clear()
+	for y in range(10):
+		var visit_row: Array = []
+		for x in range(10):
+			visit_row.append(true)
+		game.visited_cells.append(visit_row)
+	game._check_win()
+	_expect(game.level_won and game.unlocked_level >= 2, "completing all 100 cells wins and unlocks the next level")
+
 	if failures.is_empty():
 		print("BLOCK FUSION LOGIC TESTS: PASS")
 		quit(0)
