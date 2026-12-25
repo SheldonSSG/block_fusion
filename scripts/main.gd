@@ -384,7 +384,7 @@ func _get_level_data(level: int) -> Dictionary:
 	else:
 		kind = [1, 2, 0, 3, 1][(level - 76) % 5]
 	var obstacle_count := 5 + int(level / 5) if kind == 2 else 0
-	var d := {"type": kind, "time": 60.0, "target_score": 900 + level * 65, "obstacles": obstacle_count, "boss_hp": 0}
+	var d := {"type": kind, "time": 60.0, "target_score": 500 + level * 28, "obstacles": obstacle_count, "boss_hp": 0}
 	if kind == 0:
 		d["description"] = "Затронь энергией все 100 клеток"
 	elif kind == 1:
