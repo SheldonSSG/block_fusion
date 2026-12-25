@@ -14,6 +14,16 @@ func _run_tests() -> void:
 
 	_expect(game.board.size() == 10, "board has 10 rows")
 	_expect(game.board.size() == 10 and game.board[0].size() == 10, "board is 10x10")
+	_expect(game._find_auto_matches().is_empty(), "new board has no automatic straight matches")
+	_expect(game._has_available_move(), "new board always has a legal chain")
+
+	game.board[0][0] = -1
+	game.board[1][1] = -1
+	game.board[2][2] = -1
+	game._reshuffle_board()
+	_expect(game._find_auto_matches().is_empty(), "reshuffled board has no automatic straight matches")
+	_expect(game._has_available_move(), "reshuffled board has a legal chain")
+	_expect(game.board[0][0] == -1 and game.board[1][1] == -1 and game.board[2][2] == -1, "reshuffle preserves obstacle positions")
 
 	game.board.clear()
 	for y in range(10):
