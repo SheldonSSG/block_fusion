@@ -9,7 +9,7 @@ func _run_tests() -> void:
 	print("BLOCK FUSION DIAGNOSTIC TEST RUN")
 	var game: Variant = Control.new()
 	game.set_script(load("res://scripts/main.gd"))
-	game.size = Vector2(720, 1280)
+	game.size = Vector2(720, 1000)
 	root.add_child(game)
 	await process_frame
 	game._start_level(1)
